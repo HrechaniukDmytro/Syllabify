@@ -1,0 +1,63 @@
+:root {
+  font-family:
+    'Avenir Next', Avenir, 'Segoe UI', sans-serif;
+  color: #20271f;
+  background: #f7f6f0;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  --paper: #f7f6f0;
+  --ink: #20271f;
+  --ink-muted: #697066;
+  --green: #274e39;
+  --sage: #e5ebdf;
+  --lime: #b7cd5c;
+  --line: #e5e4db;
+  --display: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Georgia,
+    serif;
+  --mono: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+
+  font-optical-sizing: auto;
+  font-weight: 400;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  min-width: 320px;
+  scroll-behavior: smooth;
+}
+
+body {
+  min-width: 320px;
+  margin: 0;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid #91a945;
+  outline-offset: 4px;
+}
+
+::selection {
+  background: #d8e3b2;
+  color: var(--ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
