@@ -1,4 +1,10 @@
+import { useState, type FormEvent } from 'react'
 import './App.css'
+
+type PronunciationResult = {
+  word: string
+  ipa: string
+}
 
 const features = [
   {
@@ -25,6 +31,63 @@ const features = [
 ]
 
 function App() {
+  const [word, setWord] = useState('')
+  const [result, setResult] = useState<PronunciationResult | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [isLoading, setIsLoading] = useState(false)
+
+  async function handleAnalyze(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setResult(null)
+    setError(null)
+    setIsLoading(true)
+
+    try {
+      const response = await fetch('/api/pronunciation/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ word }),
+      })
+      const payload: unknown = await response.json()
+
+      if (!response.ok) {
+        const detail =
+          typeof payload === 'object' &&
+          payload !== null &&
+          'detail' in payload &&
+          typeof payload.detail === 'string'
+            ? payload.detail
+            : 'Не вдалося отримати вимову. Спробуй ще раз.'
+        throw new Error(detail)
+      }
+
+      if (
+        typeof payload !== 'object' ||
+        payload === null ||
+        !('word' in payload) ||
+        typeof payload.word !== 'string' ||
+        !('ipa' in payload) ||
+        typeof payload.ipa !== 'string'
+      ) {
+        throw new Error('Сервер повернув некоректну відповідь.')
+      }
+
+      setResult({ word: payload.word, ipa: payload.ipa })
+    } catch (caughtError) {
+      setError(
+        caughtError instanceof TypeError
+          ? 'Не вдалося з’єднатися із сервером. Перевір, чи запущений API.'
+          : caughtError instanceof SyntaxError
+            ? 'Сервер повернув некоректну відповідь.'
+            : caughtError instanceof Error
+              ? caughtError.message
+              : 'Сталася невідома помилка. Спробуй ще раз.',
+      )
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
   return (
     <main>
       <header className="site-header">
@@ -108,8 +171,8 @@ function App() {
               <span>Зміст — на поверхню.</span>
             </h2>
             <p>
-              Тут з’явиться аналізатор: введеш слово — побачиш вимову, поділ і
-              структуру складів.
+              Введи англійське слово, щоб отримати його фонетичну транскрипцію
+              IPA. Поділ на склади додамо наступним етапом.
             </p>
           </div>
           <div className="analyzer-preview">
@@ -121,25 +184,49 @@ function App() {
                 <strong>Аналіз слова</strong>
                 <span>Англійська · IPA</span>
               </div>
-              <span className="coming-soon">Незабаром</span>
+              <span className="coming-soon">IPA прототип</span>
             </div>
-            <label className="input-label" htmlFor="word-input">
-              Введи англійське слово
-            </label>
-            <div className="input-row">
-              <input
-                id="word-input"
-                type="text"
-                placeholder="Наприклад, wonderful"
-                disabled
-              />
-              <button type="button" disabled>
-                Аналізувати <span aria-hidden="true">→</span>
-              </button>
-            </div>
-            <p className="preview-hint">
-              Інтерактивний аналіз додамо наступним етапом розробки.
-            </p>
+            <form onSubmit={handleAnalyze}>
+              <label className="input-label" htmlFor="word-input">
+                Введи одне англійське слово
+              </label>
+              <div className="input-row">
+                <input
+                  id="word-input"
+                  type="text"
+                  placeholder="Наприклад, wonderful"
+                  value={word}
+                  onChange={(event) => setWord(event.target.value)}
+                  autoComplete="off"
+                  required
+                />
+                <button type="submit" disabled={isLoading}>
+                  {isLoading ? 'Шукаємо…' : 'Показати IPA'}{' '}
+                  <span aria-hidden="true">→</span>
+                </button>
+              </div>
+            </form>
+            {error && (
+              <p className="analyzer-message analyzer-error" role="alert">
+                {error}
+              </p>
+            )}
+            {result && (
+              <div className="pronunciation-result" aria-live="polite">
+                <span className="result-label">Вимова слова {result.word}</span>
+                <strong>/{result.ipa}/</strong>
+                <span className="result-note">
+                  Транскрипція IPA · поділ на склади з’явиться пізніше
+                </span>
+              </div>
+            )}
+            {!error && !result && (
+              <p className="preview-hint" aria-live="polite">
+                {isLoading
+                  ? 'Звертаємося до словника вимови…'
+                  : 'Зараз доступна транскрипція; силабіфікація буде додана окремо.'}
+              </p>
+            )}
           </div>
         </div>
       </section>

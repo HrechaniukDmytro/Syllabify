@@ -425,6 +425,17 @@ h2 {
   font: inherit;
   font-size: 10px;
   font-weight: 600;
+  cursor: pointer;
+  transition: background 160ms ease;
+}
+
+.input-row button:hover:not(:disabled) {
+  background: #c5d0b8;
+}
+
+.input-row button:disabled {
+  cursor: wait;
+  opacity: 0.7;
 }
 
 .input-row button span {
@@ -435,6 +446,45 @@ h2 {
   margin: 11px 0 0;
   color: #98998f;
   font-size: 9px;
+}
+
+.analyzer-message {
+  margin: 12px 0 0;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.analyzer-error {
+  color: #a13d32;
+}
+
+.pronunciation-result {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  margin-top: 20px;
+  padding: 16px;
+  border-left: 3px solid var(--green);
+  background: #edf0e8;
+}
+
+.result-label,
+.result-note {
+  color: #73786c;
+  font-size: 10px;
+}
+
+.pronunciation-result strong {
+  color: var(--green);
+  font-family: var(--display);
+  font-size: 25px;
+  font-weight: 400;
+  letter-spacing: 0.4px;
+}
+
+.result-note {
+  line-height: 1.5;
 }
 
 .features-section {
