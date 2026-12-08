@@ -13,6 +13,12 @@ def test_transcribes_a_known_word():
     assert result.word == "beautiful"
     assert result.ipa
     assert "*" not in result.ipa
+    assert result.syllabified_ipa == "ˈbju.tə.fəl"
+    assert [syllable.cv_pattern for syllable in result.syllables] == [
+        "CCV",
+        "CV",
+        "CVC",
+    ]
 
 
 def test_normalizes_case_and_surrounding_whitespace():
@@ -35,3 +41,45 @@ def test_rejects_words_without_a_dictionary_pronunciation(monkeypatch):
 
     with pytest.raises(PronunciationNotFoundError):
         transcribe_word("syllabify")
+
+
+def test_uses_maximal_legal_onset_for_intervocalic_clusters():
+    result = transcribe_word("computer")
+
+    assert result.syllabified_ipa == "kəm.ˈpju.tər"
+    assert [syllable.cv_pattern for syllable in result.syllables] == [
+        "CVC",
+        "CCV",
+        "CV",
+    ]
+
+
+def test_keeps_adjacent_vowels_in_one_nucleus_when_the_dictionary_does():
+    result = transcribe_word("fire")
+
+    assert len(result.syllables) == 1
+
+
+def test_does_not_assign_the_ng_sound_to_an_onset():
+    result = transcribe_word("singer")
+
+    assert result.syllabified_ipa == "ˈsɪŋ.ər"
+    assert [syllable.cv_pattern for syllable in result.syllables] == [
+        "CVC",
+        "V",
+    ]
+
+
+def test_splits_adjacent_vowels_when_the_second_has_stress():
+    result = transcribe_word("algorithm")
+
+    assert len(result.syllables) == 4
+    assert result.syllabified_ipa.replace(".", "").replace("ˈ", "").replace(
+        "ˌ", ""
+    ) == result.ipa.replace("ˈ", "").replace("ˌ", "")
+
+
+def test_preserves_stress_placement_from_the_dictionary():
+    result = transcribe_word("quickly")
+
+    assert result.syllabified_ipa.replace(".", "") == result.ipa

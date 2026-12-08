@@ -16,6 +16,15 @@ class PronunciationEndpointTests(APITestCase):
         self.assertEqual(response.data["word"], "beautiful")
         self.assertTrue(response.data["ipa"])
         self.assertNotIn("*", response.data["ipa"])
+        self.assertEqual(response.data["syllabified_ipa"], "ˈbju.tə.fəl")
+        self.assertEqual(
+            response.data["syllables"],
+            [
+                {"ipa": "ˈbju", "cv_pattern": "CCV"},
+                {"ipa": "tə", "cv_pattern": "CV"},
+                {"ipa": "fəl", "cv_pattern": "CVC"},
+            ],
+        )
 
     def test_rejects_an_invalid_word(self):
         response = self.client.post(

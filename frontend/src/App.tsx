@@ -4,6 +4,11 @@ import './App.css'
 type PronunciationResult = {
   word: string
   ipa: string
+  syllabified_ipa: string
+  syllables: {
+    ipa: string
+    cv_pattern: string
+  }[]
 }
 
 const features = [
@@ -67,12 +72,30 @@ function App() {
         !('word' in payload) ||
         typeof payload.word !== 'string' ||
         !('ipa' in payload) ||
-        typeof payload.ipa !== 'string'
+        typeof payload.ipa !== 'string' ||
+        !('syllabified_ipa' in payload) ||
+        typeof payload.syllabified_ipa !== 'string' ||
+        !('syllables' in payload) ||
+        !Array.isArray(payload.syllables) ||
+        !payload.syllables.every(
+          (syllable) =>
+            typeof syllable === 'object' &&
+            syllable !== null &&
+            'ipa' in syllable &&
+            typeof syllable.ipa === 'string' &&
+            'cv_pattern' in syllable &&
+            typeof syllable.cv_pattern === 'string',
+        )
       ) {
         throw new Error('Сервер повернув некоректну відповідь.')
       }
 
-      setResult({ word: payload.word, ipa: payload.ipa })
+      setResult({
+        word: payload.word,
+        ipa: payload.ipa,
+        syllabified_ipa: payload.syllabified_ipa,
+        syllables: payload.syllables,
+      })
     } catch (caughtError) {
       setError(
         caughtError instanceof TypeError
@@ -171,8 +194,8 @@ function App() {
               <span>Зміст — на поверхню.</span>
             </h2>
             <p>
-              Введи англійське слово, щоб отримати його фонетичну транскрипцію
-              IPA. Поділ на склади додамо наступним етапом.
+              Введи англійське слово, щоб побачити транскрипцію IPA,
+              попередній поділ на склади та їхні CV-шаблони.
             </p>
           </div>
           <div className="analyzer-preview">
@@ -184,7 +207,7 @@ function App() {
                 <strong>Аналіз слова</strong>
                 <span>Англійська · IPA</span>
               </div>
-              <span className="coming-soon">IPA прототип</span>
+              <span className="coming-soon">Правила · прототип</span>
             </div>
             <form onSubmit={handleAnalyze}>
               <label className="input-label" htmlFor="word-input">
@@ -213,10 +236,27 @@ function App() {
             )}
             {result && (
               <div className="pronunciation-result" aria-live="polite">
-                <span className="result-label">Вимова слова {result.word}</span>
-                <strong>/{result.ipa}/</strong>
+                <span className="result-label">
+                  Попередній поділ слова {result.word}
+                </span>
+                <strong>/{result.syllabified_ipa}/</strong>
+                <span className="result-original">
+                  Суцільна IPA-транскрипція: /{result.ipa}/
+                </span>
+                <div className="result-syllables">
+                  {result.syllables.map((syllable, index) => (
+                    <span
+                      className="syllable-chip"
+                      key={`${index}-${syllable.ipa}`}
+                    >
+                      <b>{syllable.ipa}</b>
+                      <small>{syllable.cv_pattern}</small>
+                    </span>
+                  ))}
+                </div>
                 <span className="result-note">
-                  Транскрипція IPA · поділ на склади з’явиться пізніше
+                  Попередня евристика за вимовним словником і правилом
+                  максимального початку; поділ може бути неоднозначним.
                 </span>
               </div>
             )}
@@ -224,7 +264,7 @@ function App() {
               <p className="preview-hint" aria-live="polite">
                 {isLoading
                   ? 'Звертаємося до словника вимови…'
-                  : 'Зараз доступна транскрипція; силабіфікація буде додана окремо.'}
+                  : 'Після аналізу з’являться транскрипція та попередній поділ на склади.'}
               </p>
             )}
           </div>

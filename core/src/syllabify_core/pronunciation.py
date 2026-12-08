@@ -3,6 +3,8 @@ from dataclasses import dataclass
 
 import eng_to_ipa
 
+from syllabify_core.syllabification import Syllable, syllabify_arpabet
+
 
 class InvalidWordError(ValueError):
     """Raised when the input is not a single English alphabetic word."""
@@ -16,6 +18,11 @@ class PronunciationNotFoundError(LookupError):
 class Pronunciation:
     word: str
     ipa: str
+    syllables: tuple[Syllable, ...]
+
+    @property
+    def syllabified_ipa(self) -> str:
+        return ".".join(syllable.ipa for syllable in self.syllables)
 
 
 def transcribe_word(word: str) -> Pronunciation:
@@ -29,4 +36,31 @@ def transcribe_word(word: str) -> Pronunciation:
             f"No pronunciation was found for '{normalized_word}'."
         )
 
-    return Pronunciation(word=normalized_word, ipa=ipa)
+    pronunciations = eng_to_ipa.get_cmu([normalized_word])[0]
+    selected_phonemes = next(
+        (
+            phonemes
+            for phonemes in pronunciations
+            if eng_to_ipa.cmu_to_ipa([[phonemes]])[0][0] == ipa
+        ),
+        None,
+    )
+    if selected_phonemes is None:
+        raise RuntimeError(
+            f"Could not match the pronunciation dictionary entry for "
+            f"'{normalized_word}' to its IPA transcription."
+        )
+
+    syllables = syllabify_arpabet(selected_phonemes, ipa)
+
+    if "".join(syllable.ipa for syllable in syllables) != ipa:
+        raise RuntimeError(
+            f"Could not align syllables with the IPA transcription for "
+            f"'{normalized_word}'."
+        )
+
+    return Pronunciation(
+        word=normalized_word,
+        ipa=ipa,
+        syllables=syllables,
+    )

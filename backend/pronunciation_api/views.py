@@ -36,4 +36,14 @@ def pronunciation(request: Request) -> Response:
             status=status.HTTP_404_NOT_FOUND,
         )
 
-    return Response({"word": result.word, "ipa": result.ipa})
+    return Response(
+        {
+            "word": result.word,
+            "ipa": result.ipa,
+            "syllabified_ipa": result.syllabified_ipa,
+            "syllables": [
+                {"ipa": syllable.ipa, "cv_pattern": syllable.cv_pattern}
+                for syllable in result.syllables
+            ],
+        }
+    )
