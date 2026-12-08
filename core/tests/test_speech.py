@@ -1,0 +1,99 @@
+import subprocess
+from pathlib import Path
+
+import pytest
+
+import syllabify_core.speech as speech
+from syllabify_core import (
+    EspeakNGUnavailableError,
+    SpeechSynthesisError,
+    arpabet_to_espeak,
+    synthesize_pronunciation,
+    transcribe_word,
+)
+
+
+def test_maps_arpabet_stress_and_vowels_to_espeak_phonemes():
+    result = transcribe_word("beautiful")
+
+    assert result.arpabet_phonemes == (
+        "b",
+        "y",
+        "uw1",
+        "t",
+        "ah0",
+        "f",
+        "ah0",
+        "l",
+    )
+    assert arpabet_to_espeak(result.arpabet_phonemes) == "[[bj'u:t%@f%@l]]"
+
+
+def test_maps_rhotic_vowels_and_secondary_stress():
+    assert arpabet_to_espeak(("ER0", "AH2")) == "[[%3,V]]"
+
+
+@pytest.mark.parametrize(
+    "phonemes",
+    [(), ("Q",), ("AH",), ("B0",)],
+)
+def test_rejects_unsupported_or_malformed_arpabet(phonemes):
+    with pytest.raises(ValueError):
+        arpabet_to_espeak(phonemes)
+
+
+def test_synthesizes_to_a_complete_wav_file(monkeypatch):
+    pronunciation = transcribe_word("beautiful")
+    wav_data = b"\x00" * 4
+    wav_header = (
+        b"RIFF"
+        + (36 + len(wav_data)).to_bytes(4, "little")
+        + b"WAVE"
+        + b"fmt "
+        + (16).to_bytes(4, "little")
+        + b"\x01\x00\x01\x00"
+        + (22050).to_bytes(4, "little")
+        + (44100).to_bytes(4, "little")
+        + b"\x02\x00\x10\x00"
+        + b"data"
+        + len(wav_data).to_bytes(4, "little")
+        + wav_data
+    )
+
+    monkeypatch.setenv("ESPEAK_NG_PATH", "espeak-ng")
+    monkeypatch.setattr(speech.shutil, "which", lambda _: "espeak-ng")
+
+    def fake_run(command, **kwargs):
+        output_path = Path(command[command.index("-w") + 1])
+        output_path.write_bytes(wav_header)
+        return subprocess.CompletedProcess(command, 0, stdout=b"", stderr=b"")
+
+    monkeypatch.setattr(speech.subprocess, "run", fake_run)
+
+    audio = synthesize_pronunciation(pronunciation)
+
+    assert audio == wav_header
+
+
+def test_reports_when_espeak_ng_is_not_installed(monkeypatch):
+    monkeypatch.setenv("ESPEAK_NG_PATH", "missing-espeak-ng")
+    monkeypatch.setattr(speech.shutil, "which", lambda _: None)
+
+    with pytest.raises(EspeakNGUnavailableError):
+        synthesize_pronunciation(transcribe_word("beautiful"))
+
+
+def test_rejects_audio_without_a_valid_wav_header(monkeypatch):
+    pronunciation = transcribe_word("beautiful")
+    monkeypatch.setenv("ESPEAK_NG_PATH", "espeak-ng")
+    monkeypatch.setattr(speech.shutil, "which", lambda _: "espeak-ng")
+
+    def fake_run(command, **kwargs):
+        output_path = Path(command[command.index("-w") + 1])
+        output_path.write_bytes(b"not wav")
+        return subprocess.CompletedProcess(command, 0, stdout=b"", stderr=b"")
+
+    monkeypatch.setattr(speech.subprocess, "run", fake_run)
+
+    with pytest.raises(SpeechSynthesisError, match="invalid WAV"):
+        synthesize_pronunciation(pronunciation)

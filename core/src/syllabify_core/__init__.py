@@ -10,16 +10,26 @@ from syllabify_core.pronunciation import (
     PronunciationNotFoundError,
     transcribe_word,
 )
+from syllabify_core.speech import (
+    EspeakNGUnavailableError,
+    SpeechSynthesisError,
+    arpabet_to_espeak,
+    synthesize_pronunciation,
+)
 from syllabify_core.syllabification import Syllable
 
 __all__ = [
     "CVStatisticsReport",
+    "EspeakNGUnavailableError",
     "InvalidWordError",
     "MAX_WORDS_PER_ANALYSIS",
     "PatternStatistics",
     "Pronunciation",
     "PronunciationNotFoundError",
     "Syllable",
+    "SpeechSynthesisError",
     "analyze_words",
+    "arpabet_to_espeak",
+    "synthesize_pronunciation",
     "transcribe_word",
 ]

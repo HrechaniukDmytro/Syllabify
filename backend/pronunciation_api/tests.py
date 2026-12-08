@@ -1,8 +1,11 @@
 import csv
 from io import StringIO
+from unittest.mock import patch
 
 from rest_framework import status
 from rest_framework.test import APITestCase
+
+from syllabify_core import EspeakNGUnavailableError, SpeechSynthesisError
 
 
 class PronunciationEndpointTests(APITestCase):
@@ -57,6 +60,77 @@ class PronunciationEndpointTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn("word", response.data)
+
+
+class PronunciationAudioEndpointTests(APITestCase):
+    url = "/api/pronunciation/audio/"
+
+    @patch(
+        "pronunciation_api.views.synthesize_pronunciation",
+        return_value=b"wav",
+    )
+    def test_returns_wav_audio_for_a_known_word(self, synthesize):
+        response = self.client.post(
+            self.url,
+            {"word": "beautiful"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response["Content-Type"], "audio/wav")
+        self.assertEqual(
+            response["Content-Disposition"],
+            'inline; filename="beautiful.wav"',
+        )
+        self.assertEqual(response.content, b"wav")
+        synthesize.assert_called_once()
+
+    def test_rejects_an_invalid_word(self):
+        response = self.client.post(
+            self.url,
+            {"word": "two words"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(
+            response.data["detail"],
+            "Введи одне англійське слово літерами A-Z.",
+        )
+
+    def test_reports_when_espeak_ng_is_unavailable(self):
+        with patch(
+            "pronunciation_api.views.synthesize_pronunciation",
+            side_effect=EspeakNGUnavailableError("Install eSpeak NG."),
+        ):
+            response = self.client.post(
+                self.url,
+                {"word": "beautiful"},
+                format="json",
+            )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+        self.assertIn("Install eSpeak NG.", response.data["detail"])
+
+    def test_reports_when_audio_generation_fails(self):
+        with patch(
+            "pronunciation_api.views.synthesize_pronunciation",
+            side_effect=SpeechSynthesisError("Audio generation failed."),
+        ):
+            response = self.client.post(
+                self.url,
+                {"word": "beautiful"},
+                format="json",
+            )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_502_BAD_GATEWAY,
+        )
+        self.assertIn("Audio generation failed.", response.data["detail"])
 
 
 class CVStatisticsEndpointTests(APITestCase):

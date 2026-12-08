@@ -8,11 +8,14 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 
 from syllabify_core import (
+    EspeakNGUnavailableError,
     InvalidWordError,
     CVStatisticsReport,
     Pronunciation,
     PronunciationNotFoundError,
+    SpeechSynthesisError,
     analyze_words,
+    synthesize_pronunciation,
     transcribe_word,
 )
 
@@ -106,6 +109,50 @@ def pronunciation(request: Request) -> Response:
         )
 
     return Response(_serialize_pronunciation(result))
+
+
+@api_view(["POST"])
+def pronunciation_audio(request: Request) -> HttpResponse | Response:
+    serializer = PronunciationRequestSerializer(data=request.data)
+    if not serializer.is_valid():
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    try:
+        result = transcribe_word(serializer.validated_data["word"])
+    except InvalidWordError:
+        return Response(
+            {"detail": "Введи одне англійське слово літерами A-Z."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    except PronunciationNotFoundError as error:
+        return Response(
+            {
+                "detail": (
+                    "У словнику вимови не знайдено слово "
+                    f"«{error.word}»."
+                )
+            },
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    try:
+        audio = synthesize_pronunciation(result)
+    except EspeakNGUnavailableError as error:
+        return Response(
+            {"detail": f"Озвучення недоступне: {error}"},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+    except SpeechSynthesisError as error:
+        return Response(
+            {"detail": f"Не вдалося створити аудіо: {error}"},
+            status=status.HTTP_502_BAD_GATEWAY,
+        )
+
+    response = HttpResponse(audio, content_type="audio/wav")
+    response["Content-Disposition"] = (
+        f'inline; filename="{result.word}.wav"'
+    )
+    return response
 
 
 @api_view(["POST"])

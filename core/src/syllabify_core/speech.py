@@ -1,0 +1,184 @@
+import os
+import shutil
+import subprocess
+import tempfile
+from collections.abc import Sequence
+from pathlib import Path
+
+from syllabify_core.pronunciation import Pronunciation
+
+
+class EspeakNGUnavailableError(RuntimeError):
+    """Raised when the eSpeak NG executable cannot be found."""
+
+
+class SpeechSynthesisError(RuntimeError):
+    """Raised when eSpeak NG cannot produce a valid WAV file."""
+
+
+_ARPABET_TO_ESPEAK = {
+    "aa": "A:",
+    "ae": "a",
+    "ao": "O:",
+    "aw": "aU",
+    "ay": "aI",
+    "b": "b",
+    "ch": "tS",
+    "d": "d",
+    "dh": "D",
+    "eh": "E",
+    "ey": "eI",
+    "f": "f",
+    "g": "g",
+    "hh": "h",
+    "ih": "I",
+    "iy": "i:",
+    "jh": "dZ",
+    "k": "k",
+    "l": "l",
+    "m": "m",
+    "n": "n",
+    "ng": "N",
+    "ow": "oU",
+    "oy": "OI",
+    "p": "p",
+    "r": "r",
+    "s": "s",
+    "sh": "S",
+    "t": "t",
+    "th": "T",
+    "uh": "U",
+    "uw": "u:",
+    "v": "v",
+    "w": "w",
+    "y": "j",
+    "z": "z",
+    "zh": "Z",
+}
+_STRESS_MARKERS = {
+    "0": "%",
+    "1": "'",
+    "2": ",",
+}
+_ARPABET_VOWELS = {
+    "aa",
+    "ae",
+    "ah",
+    "ao",
+    "aw",
+    "ay",
+    "eh",
+    "er",
+    "ey",
+    "ih",
+    "iy",
+    "ow",
+    "oy",
+    "uh",
+    "uw",
+}
+_ESPEAK_TIMEOUT_SECONDS = 30
+
+
+def arpabet_to_espeak(phonemes: Sequence[str]) -> str:
+    if not phonemes:
+        raise ValueError("At least one ARPAbet phoneme is required.")
+
+    converted: list[str] = []
+    for token in phonemes:
+        normalized = token.lower()
+        stress = normalized[-1] if normalized[-1:] in {"0", "1", "2"} else None
+        base = normalized[:-1] if stress is not None else normalized
+
+        if base in _ARPABET_VOWELS:
+            if stress is None:
+                raise ValueError(f"Vowel phoneme {token!r} is missing stress.")
+            if base == "ah":
+                symbol = "@" if stress == "0" else "V"
+            elif base == "er":
+                symbol = "3" if stress == "0" else "3:"
+            else:
+                symbol = _ARPABET_TO_ESPEAK[base]
+            converted.append(_STRESS_MARKERS[stress] + symbol)
+            continue
+
+        if stress is not None:
+            raise ValueError(f"Consonant phoneme {token!r} cannot have stress.")
+
+        symbol = _ARPABET_TO_ESPEAK.get(base)
+        if symbol is None:
+            raise ValueError(f"Unknown ARPAbet phoneme: {token!r}.")
+        converted.append(symbol)
+
+    return f"[[{''.join(converted)}]]"
+
+
+def synthesize_pronunciation(pronunciation: Pronunciation) -> bytes:
+    executable = _find_espeak_ng()
+    phoneme_input = arpabet_to_espeak(pronunciation.arpabet_phonemes)
+
+    with tempfile.TemporaryDirectory() as temporary_directory:
+        output_path = Path(temporary_directory) / "pronunciation.wav"
+        try:
+            process = subprocess.run(
+                [
+                    executable,
+                    "-v",
+                    "en-us",
+                    "-w",
+                    str(output_path),
+                    "--stdin",
+                    "-b",
+                    "1",
+                ],
+                input=phoneme_input.encode("utf-8"),
+                capture_output=True,
+                timeout=_ESPEAK_TIMEOUT_SECONDS,
+                check=False,
+            )
+        except FileNotFoundError as error:
+            raise EspeakNGUnavailableError(
+                "The configured eSpeak NG executable could not be started."
+            ) from error
+        except subprocess.TimeoutExpired as error:
+            raise SpeechSynthesisError(
+                "eSpeak NG timed out while generating audio."
+            ) from error
+        except OSError as error:
+            raise SpeechSynthesisError(
+                f"Could not run eSpeak NG: {error}"
+            ) from error
+
+        if process.returncode != 0:
+            detail = process.stderr.decode("utf-8", errors="replace").strip()
+            message = detail or f"eSpeak NG exited with status {process.returncode}."
+            raise SpeechSynthesisError(message)
+
+        try:
+            audio = output_path.read_bytes()
+        except OSError as error:
+            raise SpeechSynthesisError(
+                f"Could not read the generated WAV file: {error}"
+            ) from error
+
+    if (
+        len(audio) < 44
+        or audio[:4] != b"RIFF"
+        or audio[8:12] != b"WAVE"
+        or int.from_bytes(audio[4:8], "little") + 8 != len(audio)
+    ):
+        raise SpeechSynthesisError("eSpeak NG returned an invalid WAV file.")
+
+    return audio
+
+
+def _find_espeak_ng() -> str:
+    executable = os.environ.get("ESPEAK_NG_PATH", "espeak-ng")
+    resolved_executable = shutil.which(executable)
+    if resolved_executable is not None:
+        return resolved_executable
+    if Path(executable).is_file():
+        return executable
+    raise EspeakNGUnavailableError(
+        "Install eSpeak NG or set the ESPEAK_NG_PATH environment variable."
+    )

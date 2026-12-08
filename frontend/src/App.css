@@ -523,6 +523,34 @@ h2 {
   line-height: 1.5;
 }
 
+.audio-button {
+  min-height: 36px;
+  margin-top: 8px;
+  padding: 0 12px;
+  border: 1px solid #cbd4c3;
+  border-radius: 2px;
+  background: #f9faf7;
+  color: var(--green);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.audio-button:hover:not(:disabled) {
+  background: #dfe6d7;
+}
+
+.audio-button:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.pronunciation-audio {
+  width: min(100%, 340px);
+  margin-top: 8px;
+}
+
 .statistics-panel {
   display: grid;
   grid-template-columns: 0.8fr 1.2fr;

@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
 import './App.css'
 
 const MAX_WORDS_PER_ANALYSIS = 50
@@ -103,6 +103,9 @@ function App() {
   const [result, setResult] = useState<PronunciationResult | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
+  const [audioUrl, setAudioUrl] = useState<string | null>(null)
+  const [audioError, setAudioError] = useState<string | null>(null)
+  const [isAudioLoading, setIsAudioLoading] = useState(false)
   const [wordList, setWordList] = useState('')
   const [fileImportError, setFileImportError] = useState<string | null>(null)
   const [statistics, setStatistics] = useState<CVStatisticsReport | null>(null)
@@ -116,10 +119,20 @@ function App() {
     ? Math.max(...statistics.frequencies.map((item) => item.count))
     : 0
 
+  useEffect(() => {
+    if (!audioUrl) {
+      return
+    }
+
+    return () => URL.revokeObjectURL(audioUrl)
+  }, [audioUrl])
+
   async function handleAnalyze(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setResult(null)
     setError(null)
+    setAudioUrl(null)
+    setAudioError(null)
     setIsLoading(true)
 
     try {
@@ -183,6 +196,51 @@ function App() {
       )
     } finally {
       setIsLoading(false)
+    }
+  }
+
+  async function handlePlayPronunciation() {
+    if (!result) {
+      return
+    }
+
+    setAudioUrl(null)
+    setAudioError(null)
+    setIsAudioLoading(true)
+
+    try {
+      const response = await fetch('/api/pronunciation/audio/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ word: result.word }),
+      })
+
+      if (!response.ok) {
+        const payload: unknown = await response.json()
+        const detail =
+          typeof payload === 'object' &&
+          payload !== null &&
+          'detail' in payload &&
+          typeof payload.detail === 'string'
+            ? payload.detail
+            : 'Не вдалося створити аудіо. Спробуй ще раз.'
+        throw new Error(detail)
+      }
+
+      const audioBlob = await response.blob()
+      setAudioUrl(URL.createObjectURL(audioBlob))
+    } catch (caughtError) {
+      setAudioError(
+        caughtError instanceof TypeError
+          ? 'Не вдалося з’єднатися із сервером. Перевір, чи запущений API.'
+          : caughtError instanceof SyntaxError
+            ? 'Сервер повернув некоректну відповідь.'
+            : caughtError instanceof Error
+              ? caughtError.message
+              : 'Не вдалося створити аудіо. Спробуй ще раз.',
+      )
+    } finally {
+      setIsAudioLoading(false)
     }
   }
 
@@ -507,7 +565,7 @@ function App() {
                   autoComplete="off"
                   required
                 />
-                <button type="submit" disabled={isLoading}>
+                <button type="submit" disabled={isLoading || isAudioLoading}>
                   {isLoading ? 'Шукаємо…' : 'Показати IPA'}{' '}
                   <span aria-hidden="true">→</span>
                 </button>
@@ -542,6 +600,29 @@ function App() {
                   Попередня евристика за вимовним словником і правилом
                   максимального початку; поділ може бути неоднозначним.
                 </span>
+                <button
+                  className="audio-button"
+                  type="button"
+                  onClick={handlePlayPronunciation}
+                  disabled={isAudioLoading}
+                >
+                  {isAudioLoading ? 'Створюємо аудіо…' : 'Прослухати вимову'}
+                </button>
+                {audioError && (
+                  <p className="analyzer-message analyzer-error" role="alert">
+                    {audioError}
+                  </p>
+                )}
+                {audioUrl && (
+                  <audio
+                    className="pronunciation-audio"
+                    controls
+                    preload="none"
+                    src={audioUrl}
+                  >
+                    Браузер не підтримує відтворення аудіо.
+                  </audio>
+                )}
               </div>
             )}
             {!error && !result && (

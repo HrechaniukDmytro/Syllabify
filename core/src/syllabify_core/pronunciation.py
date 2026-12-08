@@ -23,6 +23,7 @@ class Pronunciation:
     word: str
     ipa: str
     syllables: tuple[Syllable, ...]
+    arpabet_phonemes: tuple[str, ...]
 
     @property
     def syllabified_ipa(self) -> str:
@@ -53,6 +54,7 @@ def transcribe_word(word: str) -> Pronunciation:
             f"'{normalized_word}' to its IPA transcription."
         )
 
+    arpabet_phonemes = tuple(selected_phonemes.split())
     syllables = syllabify_arpabet(selected_phonemes, ipa)
 
     if "".join(syllable.ipa for syllable in syllables) != ipa:
@@ -65,4 +67,5 @@ def transcribe_word(word: str) -> Pronunciation:
         word=normalized_word,
         ipa=ipa,
         syllables=syllables,
+        arpabet_phonemes=arpabet_phonemes,
     )
