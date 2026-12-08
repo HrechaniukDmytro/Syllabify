@@ -104,6 +104,7 @@ function App() {
   const [error, setError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [audioUrl, setAudioUrl] = useState<string | null>(null)
+  const [audioLabel, setAudioLabel] = useState<string | null>(null)
   const [audioError, setAudioError] = useState<string | null>(null)
   const [isAudioLoading, setIsAudioLoading] = useState(false)
   const [wordList, setWordList] = useState('')
@@ -132,6 +133,7 @@ function App() {
     setResult(null)
     setError(null)
     setAudioUrl(null)
+    setAudioLabel(null)
     setAudioError(null)
     setIsLoading(true)
 
@@ -199,12 +201,13 @@ function App() {
     }
   }
 
-  async function handlePlayPronunciation() {
+  async function handlePlayPronunciation(syllableIndex?: number) {
     if (!result) {
       return
     }
 
     setAudioUrl(null)
+    setAudioLabel(null)
     setAudioError(null)
     setIsAudioLoading(true)
 
@@ -212,7 +215,11 @@ function App() {
       const response = await fetch('/api/pronunciation/audio/', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ word: result.word }),
+        body: JSON.stringify(
+          syllableIndex === undefined
+            ? { word: result.word }
+            : { word: result.word, syllable_index: syllableIndex },
+        ),
       })
 
       if (!response.ok) {
@@ -229,6 +236,11 @@ function App() {
 
       const audioBlob = await response.blob()
       setAudioUrl(URL.createObjectURL(audioBlob))
+      setAudioLabel(
+        syllableIndex === undefined
+          ? `Слово ${result.word}`
+          : `Склад ${syllableIndex}`,
+      )
     } catch (caughtError) {
       setAudioError(
         caughtError instanceof TypeError
@@ -587,13 +599,22 @@ function App() {
                 </span>
                 <div className="result-syllables">
                   {result.syllables.map((syllable, index) => (
-                    <span
+                    <div
                       className="syllable-chip"
                       key={`${index}-${syllable.ipa}`}
                     >
                       <b>{syllable.ipa}</b>
                       <small>{syllable.cv_pattern}</small>
-                    </span>
+                      <button
+                        className="syllable-audio-button"
+                        type="button"
+                        aria-label={`Прослухати склад ${index + 1}`}
+                        onClick={() => handlePlayPronunciation(index + 1)}
+                        disabled={isAudioLoading}
+                      >
+                        ▶
+                      </button>
+                    </div>
                   ))}
                 </div>
                 <span className="result-note">
@@ -603,7 +624,7 @@ function App() {
                 <button
                   className="audio-button"
                   type="button"
-                  onClick={handlePlayPronunciation}
+                  onClick={() => handlePlayPronunciation()}
                   disabled={isAudioLoading}
                 >
                   {isAudioLoading ? 'Створюємо аудіо…' : 'Прослухати вимову'}
@@ -614,14 +635,19 @@ function App() {
                   </p>
                 )}
                 {audioUrl && (
-                  <audio
-                    className="pronunciation-audio"
-                    controls
-                    preload="none"
-                    src={audioUrl}
-                  >
-                    Браузер не підтримує відтворення аудіо.
-                  </audio>
+                  <>
+                    <span className="audio-label">
+                      Озвучення: {audioLabel}
+                    </span>
+                    <audio
+                      className="pronunciation-audio"
+                      controls
+                      preload="none"
+                      src={audioUrl}
+                    >
+                      Браузер не підтримує відтворення аудіо.
+                    </audio>
+                  </>
                 )}
               </div>
             )}

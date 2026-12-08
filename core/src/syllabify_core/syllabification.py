@@ -50,6 +50,7 @@ _LEGAL_ONSETS = {
 class Syllable:
     ipa: str
     cv_pattern: str
+    arpabet_phonemes: tuple[str, ...]
 
 
 def syllabify_arpabet(
@@ -124,6 +125,7 @@ def syllabify_arpabet(
             Syllable(
                 ipa=pronunciation_ipa[ipa_start:ipa_end],
                 cv_pattern=pattern,
+                arpabet_phonemes=tuple(tokens[start:end]),
             )
         )
 

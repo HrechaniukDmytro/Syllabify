@@ -85,6 +85,38 @@ class PronunciationAudioEndpointTests(APITestCase):
         self.assertEqual(response.content, b"wav")
         synthesize.assert_called_once()
 
+    @patch("pronunciation_api.views.synthesize_phonemes", return_value=b"wav")
+    def test_returns_audio_for_a_selected_syllable(self, synthesize):
+        response = self.client.post(
+            self.url,
+            {"word": "beautiful", "syllable_index": 2},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response["Content-Type"], "audio/wav")
+        synthesize.assert_called_once_with(("t", "ah0"))
+
+    def test_rejects_a_syllable_index_outside_the_word(self):
+        response = self.client.post(
+            self.url,
+            {"word": "beautiful", "syllable_index": 4},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("лише 3 склади", response.data["detail"])
+
+    def test_requires_a_positive_syllable_index(self):
+        response = self.client.post(
+            self.url,
+            {"word": "beautiful", "syllable_index": 0},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("syllable_index", response.data)
+
     def test_rejects_an_invalid_word(self):
         response = self.client.post(
             self.url,

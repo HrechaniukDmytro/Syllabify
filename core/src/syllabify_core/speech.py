@@ -114,8 +114,12 @@ def arpabet_to_espeak(phonemes: Sequence[str]) -> str:
 
 
 def synthesize_pronunciation(pronunciation: Pronunciation) -> bytes:
+    return synthesize_phonemes(pronunciation.arpabet_phonemes)
+
+
+def synthesize_phonemes(phonemes: Sequence[str]) -> bytes:
     executable = _find_espeak_ng()
-    phoneme_input = arpabet_to_espeak(pronunciation.arpabet_phonemes)
+    phoneme_input = arpabet_to_espeak(phonemes)
 
     with tempfile.TemporaryDirectory() as temporary_directory:
         output_path = Path(temporary_directory) / "pronunciation.wav"

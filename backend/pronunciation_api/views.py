@@ -15,12 +15,14 @@ from syllabify_core import (
     PronunciationNotFoundError,
     SpeechSynthesisError,
     analyze_words,
+    synthesize_phonemes,
     synthesize_pronunciation,
     transcribe_word,
 )
 
 from .serializers import (
     CVStatisticsRequestSerializer,
+    PronunciationAudioRequestSerializer,
     PronunciationRequestSerializer,
 )
 
@@ -113,7 +115,7 @@ def pronunciation(request: Request) -> Response:
 
 @api_view(["POST"])
 def pronunciation_audio(request: Request) -> HttpResponse | Response:
-    serializer = PronunciationRequestSerializer(data=request.data)
+    serializer = PronunciationAudioRequestSerializer(data=request.data)
     if not serializer.is_valid():
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -135,8 +137,25 @@ def pronunciation_audio(request: Request) -> HttpResponse | Response:
             status=status.HTTP_404_NOT_FOUND,
         )
 
+    syllable_index = serializer.validated_data.get("syllable_index")
+    if syllable_index is not None and syllable_index > len(result.syllables):
+        return Response(
+            {
+                "detail": (
+                    f"У слові «{result.word}» лише {len(result.syllables)} "
+                    "склади."
+                )
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
     try:
-        audio = synthesize_pronunciation(result)
+        if syllable_index is None:
+            audio = synthesize_pronunciation(result)
+        else:
+            audio = synthesize_phonemes(
+                result.syllables[syllable_index - 1].arpabet_phonemes
+            )
     except EspeakNGUnavailableError as error:
         return Response(
             {"detail": f"Озвучення недоступне: {error}"},

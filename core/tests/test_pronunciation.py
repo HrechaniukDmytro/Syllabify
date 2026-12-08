@@ -19,6 +19,11 @@ def test_transcribes_a_known_word():
         "CV",
         "CVC",
     ]
+    assert [syllable.arpabet_phonemes for syllable in result.syllables] == [
+        ("b", "y", "uw1"),
+        ("t", "ah0"),
+        ("f", "ah0", "l"),
+    ]
 
 
 def test_normalizes_case_and_surrounding_whitespace():

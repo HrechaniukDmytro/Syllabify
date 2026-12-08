@@ -14,6 +14,7 @@ from syllabify_core.speech import (
     EspeakNGUnavailableError,
     SpeechSynthesisError,
     arpabet_to_espeak,
+    synthesize_phonemes,
     synthesize_pronunciation,
 )
 from syllabify_core.syllabification import Syllable
@@ -30,6 +31,7 @@ __all__ = [
     "SpeechSynthesisError",
     "analyze_words",
     "arpabet_to_espeak",
+    "synthesize_phonemes",
     "synthesize_pronunciation",
     "transcribe_word",
 ]
