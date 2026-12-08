@@ -104,6 +104,9 @@ function App() {
   const [isCsvExporting, setIsCsvExporting] = useState(false)
   const [jsonExportError, setJsonExportError] = useState<string | null>(null)
   const [isJsonExporting, setIsJsonExporting] = useState(false)
+  const maxPatternFrequency = statistics
+    ? Math.max(...statistics.frequencies.map((item) => item.count))
+    : 0
 
   async function handleAnalyze(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -565,6 +568,42 @@ function App() {
                     >
                       {pattern}
                     </span>
+                  ))}
+                </div>
+                <p className="statistics-label">Частота CV-шаблонів</p>
+                <div
+                  className="pattern-frequency-chart"
+                  role="list"
+                  aria-label="Частота CV-шаблонів у вибірці"
+                >
+                  {statistics.frequencies.map((frequency) => (
+                    <div
+                      className="pattern-frequency-row"
+                      key={frequency.pattern}
+                      role="listitem"
+                    >
+                      <span className="pattern-frequency-label">
+                        {frequency.pattern}
+                      </span>
+                      <div
+                        className="pattern-frequency-track"
+                        role="progressbar"
+                        aria-label={`Частота шаблону ${frequency.pattern}`}
+                        aria-valuemin={0}
+                        aria-valuemax={maxPatternFrequency}
+                        aria-valuenow={frequency.count}
+                      >
+                        <div
+                          className="pattern-frequency-bar"
+                          style={{
+                            width: `${(frequency.count / maxPatternFrequency) * 100}%`,
+                          }}
+                        />
+                      </div>
+                      <span className="pattern-frequency-count">
+                        {frequency.count}
+                      </span>
+                    </div>
                   ))}
                 </div>
                 <p className="statistics-label">Частоти та відстані</p>
