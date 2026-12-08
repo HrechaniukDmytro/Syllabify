@@ -100,6 +100,8 @@ function App() {
   const [statistics, setStatistics] = useState<CVStatisticsReport | null>(null)
   const [statisticsError, setStatisticsError] = useState<string | null>(null)
   const [isStatisticsLoading, setIsStatisticsLoading] = useState(false)
+  const [csvExportError, setCsvExportError] = useState<string | null>(null)
+  const [isCsvExporting, setIsCsvExporting] = useState(false)
 
   async function handleAnalyze(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -229,6 +231,56 @@ function App() {
       )
     } finally {
       setIsStatisticsLoading(false)
+    }
+  }
+
+  async function handleDownloadCsv(report: CVStatisticsReport) {
+    setCsvExportError(null)
+    setIsCsvExporting(true)
+
+    try {
+      const response = await fetch('/api/cv-statistics/csv/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          words: report.words.map((item) => item.word),
+        }),
+      })
+
+      if (!response.ok) {
+        const payload: unknown = await response.json()
+        const detail =
+          isRecord(payload) && typeof payload.detail === 'string'
+            ? payload.detail
+            : 'Не вдалося створити CSV-файл.'
+        throw new Error(detail)
+      }
+
+      if (!response.headers.get('content-type')?.includes('text/csv')) {
+        throw new Error('Сервер повернув файл у невідомому форматі.')
+      }
+
+      const file = await response.blob()
+      const url = URL.createObjectURL(file)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'syllabify-cv-statistics.csv'
+      document.body.append(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 0)
+    } catch (caughtError) {
+      setCsvExportError(
+        caughtError instanceof TypeError
+          ? 'Не вдалося з’єднатися із сервером. Перевір, чи запущений API.'
+          : caughtError instanceof SyntaxError
+            ? 'Сервер повернув некоректну відповідь.'
+            : caughtError instanceof Error
+              ? caughtError.message
+              : 'Не вдалося створити CSV-файл.',
+      )
+    } finally {
+      setIsCsvExporting(false)
     }
   }
 
@@ -432,6 +484,14 @@ function App() {
                 <div className="statistics-summary">
                   <strong>{statistics.words.length} слів</strong>
                   <span>{statistics.total_syllables} складів у вибірці</span>
+                  <button
+                    className="download-csv-button"
+                    type="button"
+                    onClick={() => handleDownloadCsv(statistics)}
+                    disabled={isCsvExporting}
+                  >
+                    {isCsvExporting ? 'Готуємо CSV…' : 'Завантажити CSV'}
+                  </button>
                 </div>
                 <p className="statistics-label">Послідовність CV-шаблонів</p>
                 <div className="pattern-sequence">
@@ -475,6 +535,11 @@ function App() {
                 <p className="result-note">
                   Позиції та інтервали рахуються у складах усієї послідовності.
                 </p>
+                {csvExportError && (
+                  <p className="analyzer-message analyzer-error" role="alert">
+                    {csvExportError}
+                  </p>
+                )}
               </div>
             )}
           </div>

@@ -1,3 +1,6 @@
+import csv
+from io import StringIO
+
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -142,3 +145,53 @@ class CVStatisticsEndpointTests(APITestCase):
             status.HTTP_404_NOT_FOUND,
         )
         self.assertIn("qzxqzx", missing_response.data["detail"])
+
+    def test_exports_the_sequence_and_frequency_data_as_csv(self):
+        response = self.client.post(
+            f"{self.url}csv/",
+            {"words": ["beautiful", "computer"]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response["Content-Type"], "text/csv; charset=utf-8")
+        self.assertIn(
+            'attachment; filename="syllabify-cv-statistics.csv"',
+            response["Content-Disposition"],
+        )
+        self.assertTrue(response.content.startswith(b"\xef\xbb\xbf"))
+
+        rows = list(
+            csv.reader(StringIO(response.content.decode("utf-8-sig")))
+        )
+        self.assertEqual(
+            rows[0],
+            [
+                "word",
+                "word_ipa",
+                "syllable_index",
+                "sequence_position",
+                "syllable_ipa",
+                "cv_pattern",
+                "pattern_frequency",
+                "pattern_positions",
+                "pattern_intervals",
+            ],
+        )
+        self.assertEqual(len(rows), 7)
+        self.assertEqual(
+            [row[5] for row in rows[1:]],
+            ["CCV", "CV", "CVC", "CVC", "CCV", "CV"],
+        )
+        self.assertEqual(rows[1][6:], ["2", "1;5", "4"])
+        self.assertEqual(rows[4][6:], ["2", "3;4", "1"])
+
+    def test_csv_export_uses_the_same_validation_as_the_json_report(self):
+        response = self.client.post(
+            f"{self.url}csv/",
+            {"words": ["beautiful", "qzxqzx"]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertIn("qzxqzx", response.data["detail"])

@@ -1,3 +1,7 @@
+import csv
+from io import StringIO
+
+from django.http import HttpResponse
 from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.request import Request
@@ -5,6 +9,7 @@ from rest_framework.response import Response
 
 from syllabify_core import (
     InvalidWordError,
+    CVStatisticsReport,
     Pronunciation,
     PronunciationNotFoundError,
     analyze_words,
@@ -27,6 +32,33 @@ def _serialize_pronunciation(result: Pronunciation) -> dict[str, object]:
             for syllable in result.syllables
         ],
     }
+
+
+def _analyze_word_list(
+    data: object,
+) -> tuple[CVStatisticsReport | None, Response | None]:
+    serializer = CVStatisticsRequestSerializer(data=data)
+    if not serializer.is_valid():
+        return None, Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    try:
+        report = analyze_words(serializer.validated_data["words"])
+    except InvalidWordError:
+        return None, Response(
+            {"detail": "Введи список окремих англійських слів літерами A-Z."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    except PronunciationNotFoundError as error:
+        return None, Response(
+            {
+                "detail": (
+                    f"У словнику вимови не знайдено слово «{error.word}»."
+                )
+            },
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    return report, None
 
 
 @api_view(["POST"])
@@ -58,26 +90,11 @@ def pronunciation(request: Request) -> Response:
 
 @api_view(["POST"])
 def cv_statistics(request: Request) -> Response:
-    serializer = CVStatisticsRequestSerializer(data=request.data)
-    if not serializer.is_valid():
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-    try:
-        report = analyze_words(serializer.validated_data["words"])
-    except InvalidWordError:
-        return Response(
-            {"detail": "Введи список окремих англійських слів літерами A-Z."},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-    except PronunciationNotFoundError as error:
-        return Response(
-            {
-                "detail": (
-                    f"У словнику вимови не знайдено слово «{error.word}»."
-                )
-            },
-            status=status.HTTP_404_NOT_FOUND,
-        )
+    report, error_response = _analyze_word_list(request.data)
+    if error_response is not None:
+        return error_response
+    if report is None:
+        raise RuntimeError("The CV statistics report was not created.")
 
     return Response(
         {
@@ -98,3 +115,60 @@ def cv_statistics(request: Request) -> Response:
             ],
         }
     )
+
+
+@api_view(["POST"])
+def cv_statistics_csv(request: Request) -> Response | HttpResponse:
+    report, error_response = _analyze_word_list(request.data)
+    if error_response is not None:
+        return error_response
+    if report is None:
+        raise RuntimeError("The CV statistics report was not created.")
+
+    output = StringIO(newline="")
+    writer = csv.writer(output, lineterminator="\r\n")
+    writer.writerow(
+        [
+            "word",
+            "word_ipa",
+            "syllable_index",
+            "sequence_position",
+            "syllable_ipa",
+            "cv_pattern",
+            "pattern_frequency",
+            "pattern_positions",
+            "pattern_intervals",
+        ]
+    )
+
+    frequencies = {
+        frequency.pattern: frequency
+        for frequency in report.frequencies
+    }
+    sequence_position = 0
+    for word in report.words:
+        for syllable_index, syllable in enumerate(word.syllables, start=1):
+            sequence_position += 1
+            frequency = frequencies[syllable.cv_pattern]
+            writer.writerow(
+                [
+                    word.word,
+                    word.ipa,
+                    syllable_index,
+                    sequence_position,
+                    syllable.ipa,
+                    syllable.cv_pattern,
+                    frequency.count,
+                    ";".join(map(str, frequency.positions)),
+                    ";".join(map(str, frequency.intervals)),
+                ]
+            )
+
+    response = HttpResponse(
+        f"\ufeff{output.getvalue()}",
+        content_type="text/csv; charset=utf-8",
+    )
+    response["Content-Disposition"] = (
+        'attachment; filename="syllabify-cv-statistics.csv"'
+    )
+    return response

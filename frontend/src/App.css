@@ -628,6 +628,29 @@ h2 {
   font-size: 10px;
 }
 
+.download-csv-button {
+  min-height: 34px;
+  margin-left: auto;
+  padding: 0 11px;
+  border: 1px solid #cbd4c3;
+  border-radius: 2px;
+  background: #edf0e8;
+  color: var(--green);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.download-csv-button:hover:not(:disabled) {
+  background: #dfe6d7;
+}
+
+.download-csv-button:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
 .statistics-label {
   margin: 15px 0 8px;
   color: #555b50;
