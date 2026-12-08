@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import './App.css'
 
+const MAX_WORDS_PER_ANALYSIS = 50
+
 type PronunciationResult = {
   word: string
   ipa: string
@@ -9,6 +11,60 @@ type PronunciationResult = {
     ipa: string
     cv_pattern: string
   }[]
+}
+
+type CVStatisticsReport = {
+  words: PronunciationResult[]
+  syllable_sequence: string[]
+  total_syllables: number
+  frequencies: {
+    pattern: string
+    count: number
+    positions: number[]
+    intervals: number[]
+  }[]
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+function isPronunciationResult(value: unknown): value is PronunciationResult {
+  return (
+    isRecord(value) &&
+    typeof value.word === 'string' &&
+    typeof value.ipa === 'string' &&
+    typeof value.syllabified_ipa === 'string' &&
+    Array.isArray(value.syllables) &&
+    value.syllables.every(
+      (syllable) =>
+        isRecord(syllable) &&
+        typeof syllable.ipa === 'string' &&
+        typeof syllable.cv_pattern === 'string',
+    )
+  )
+}
+
+function isCVStatisticsReport(value: unknown): value is CVStatisticsReport {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.words) &&
+    value.words.every(isPronunciationResult) &&
+    Array.isArray(value.syllable_sequence) &&
+    value.syllable_sequence.every((pattern) => typeof pattern === 'string') &&
+    typeof value.total_syllables === 'number' &&
+    Array.isArray(value.frequencies) &&
+    value.frequencies.every(
+      (frequency) =>
+        isRecord(frequency) &&
+        typeof frequency.pattern === 'string' &&
+        typeof frequency.count === 'number' &&
+        Array.isArray(frequency.positions) &&
+        frequency.positions.every((position) => typeof position === 'number') &&
+        Array.isArray(frequency.intervals) &&
+        frequency.intervals.every((interval) => typeof interval === 'number'),
+    )
+  )
 }
 
 const features = [
@@ -40,6 +96,10 @@ function App() {
   const [result, setResult] = useState<PronunciationResult | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
+  const [wordList, setWordList] = useState('')
+  const [statistics, setStatistics] = useState<CVStatisticsReport | null>(null)
+  const [statisticsError, setStatisticsError] = useState<string | null>(null)
+  const [isStatisticsLoading, setIsStatisticsLoading] = useState(false)
 
   async function handleAnalyze(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -108,6 +168,67 @@ function App() {
       )
     } finally {
       setIsLoading(false)
+    }
+  }
+
+  async function handleAnalyzeWordList(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setStatistics(null)
+    setStatisticsError(null)
+    const words = wordList
+      .split(/[\s,;]+/)
+      .map((item) => item.trim())
+      .filter(Boolean)
+
+    if (words.length === 0) {
+      setStatisticsError('Введи хоча б одне англійське слово.')
+      return
+    }
+    if (words.length > MAX_WORDS_PER_ANALYSIS) {
+      setStatisticsError(
+        `Можна аналізувати не більше ніж ${MAX_WORDS_PER_ANALYSIS} слів за раз.`,
+      )
+      return
+    }
+
+    setIsStatisticsLoading(true)
+    try {
+      const response = await fetch('/api/cv-statistics/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ words }),
+      })
+      const payload: unknown = await response.json()
+
+      if (!response.ok) {
+        const detail =
+          isRecord(payload) && typeof payload.detail === 'string'
+            ? payload.detail
+            : isRecord(payload) &&
+                Array.isArray(payload.words) &&
+                typeof payload.words[0] === 'string'
+              ? payload.words[0]
+              : 'Не вдалося побудувати звіт. Перевір список слів.'
+        throw new Error(detail)
+      }
+
+      if (!isCVStatisticsReport(payload)) {
+        throw new Error('Сервер повернув некоректний звіт.')
+      }
+
+      setStatistics(payload)
+    } catch (caughtError) {
+      setStatisticsError(
+        caughtError instanceof TypeError
+          ? 'Не вдалося з’єднатися із сервером. Перевір, чи запущений API.'
+          : caughtError instanceof SyntaxError
+            ? 'Сервер повернув некоректну відповідь.'
+            : caughtError instanceof Error
+              ? caughtError.message
+              : 'Сталася невідома помилка. Спробуй ще раз.',
+      )
+    } finally {
+      setIsStatisticsLoading(false)
     }
   }
 
@@ -269,6 +390,95 @@ function App() {
             )}
           </div>
         </div>
+        <section className="section-wrap statistics-panel" aria-labelledby="statistics-title">
+          <div className="statistics-intro">
+            <p className="eyebrow">Аналіз послідовності</p>
+            <h3 id="statistics-title">Де повторюються склади?</h3>
+            <p>
+              Введи до 50 слів, розділяючи їх пробілами, комами або крапками з
+              комою. Побудуємо CV-послідовність і відстані між повторами
+              шаблонів.
+            </p>
+          </div>
+          <div className="statistics-content">
+            <form onSubmit={handleAnalyzeWordList}>
+              <label className="input-label" htmlFor="word-list-input">
+                Список англійських слів
+              </label>
+              <textarea
+                id="word-list-input"
+                rows={3}
+                placeholder="Наприклад: beautiful, computer, family"
+                value={wordList}
+                onChange={(event) => setWordList(event.target.value)}
+                required
+              />
+              <button
+                className="statistics-submit"
+                type="submit"
+                disabled={isStatisticsLoading}
+              >
+                {isStatisticsLoading ? 'Обчислюємо…' : 'Побудувати звіт'}
+                <span aria-hidden="true">→</span>
+              </button>
+            </form>
+            {statisticsError && (
+              <p className="analyzer-message analyzer-error" role="alert">
+                {statisticsError}
+              </p>
+            )}
+            {statistics && (
+              <div className="statistics-result" aria-live="polite">
+                <div className="statistics-summary">
+                  <strong>{statistics.words.length} слів</strong>
+                  <span>{statistics.total_syllables} складів у вибірці</span>
+                </div>
+                <p className="statistics-label">Послідовність CV-шаблонів</p>
+                <div className="pattern-sequence">
+                  {statistics.syllable_sequence.map((pattern, index) => (
+                    <span
+                      className="sequence-chip"
+                      key={`${index}-${pattern}`}
+                      title={`Склад ${index + 1}`}
+                    >
+                      {pattern}
+                    </span>
+                  ))}
+                </div>
+                <p className="statistics-label">Частоти та відстані</p>
+                <div className="statistics-table-wrap">
+                  <table className="statistics-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Шаблон</th>
+                        <th scope="col">Кількість</th>
+                        <th scope="col">Позиції складів</th>
+                        <th scope="col">Інтервали</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {statistics.frequencies.map((frequency) => (
+                        <tr key={frequency.pattern}>
+                          <th scope="row">{frequency.pattern}</th>
+                          <td>{frequency.count}</td>
+                          <td>{frequency.positions.join(', ')}</td>
+                          <td>
+                            {frequency.intervals.length
+                              ? frequency.intervals.join(', ')
+                              : '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="result-note">
+                  Позиції та інтервали рахуються у складах усієї послідовності.
+                </p>
+              </div>
+            )}
+          </div>
+        </section>
       </section>
 
       <section className="features-section section-wrap" id="features">

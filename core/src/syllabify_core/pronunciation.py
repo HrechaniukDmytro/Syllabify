@@ -13,6 +13,10 @@ class InvalidWordError(ValueError):
 class PronunciationNotFoundError(LookupError):
     """Raised when no pronunciation is available for a valid word."""
 
+    def __init__(self, word: str) -> None:
+        self.word = word
+        super().__init__(f"No pronunciation was found for '{word}'.")
+
 
 @dataclass(frozen=True, slots=True)
 class Pronunciation:
@@ -32,9 +36,7 @@ def transcribe_word(word: str) -> Pronunciation:
 
     ipa = eng_to_ipa.convert(normalized_word)
     if not ipa or "*" in ipa:
-        raise PronunciationNotFoundError(
-            f"No pronunciation was found for '{normalized_word}'."
-        )
+        raise PronunciationNotFoundError(normalized_word)
 
     pronunciations = eng_to_ipa.get_cmu([normalized_word])[0]
     selected_phonemes = next(

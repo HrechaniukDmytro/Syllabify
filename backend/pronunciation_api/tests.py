@@ -54,3 +54,91 @@ class PronunciationEndpointTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn("word", response.data)
+
+
+class CVStatisticsEndpointTests(APITestCase):
+    url = "/api/cv-statistics/"
+
+    def test_returns_sequence_frequency_and_syllable_intervals(self):
+        response = self.client.post(
+            self.url,
+            {"words": ["beautiful", "computer"]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["total_syllables"], 6)
+        self.assertEqual(
+            response.data["syllable_sequence"],
+            ["CCV", "CV", "CVC", "CVC", "CCV", "CV"],
+        )
+        self.assertEqual(
+            response.data["frequencies"],
+            [
+                {
+                    "pattern": "CCV",
+                    "count": 2,
+                    "positions": [1, 5],
+                    "intervals": [4],
+                },
+                {
+                    "pattern": "CV",
+                    "count": 2,
+                    "positions": [2, 6],
+                    "intervals": [4],
+                },
+                {
+                    "pattern": "CVC",
+                    "count": 2,
+                    "positions": [3, 4],
+                    "intervals": [1],
+                },
+            ],
+        )
+
+    def test_rejects_empty_or_oversized_lists(self):
+        empty_response = self.client.post(
+            self.url,
+            {"words": []},
+            format="json",
+        )
+        oversized_response = self.client.post(
+            self.url,
+            {"words": ["beautiful"] * 51},
+            format="json",
+        )
+
+        self.assertEqual(
+            empty_response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertEqual(
+            oversized_response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+    def test_reports_invalid_or_unknown_words(self):
+        invalid_response = self.client.post(
+            self.url,
+            {"words": ["beautiful", "two words"]},
+            format="json",
+        )
+        missing_response = self.client.post(
+            self.url,
+            {"words": ["beautiful", "qzxqzx"]},
+            format="json",
+        )
+
+        self.assertEqual(
+            invalid_response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertEqual(
+            invalid_response.data["detail"],
+            "Введи список окремих англійських слів літерами A-Z.",
+        )
+        self.assertEqual(
+            missing_response.status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+        self.assertIn("qzxqzx", missing_response.data["detail"])
