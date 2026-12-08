@@ -573,6 +573,39 @@ h2 {
   color: #a4a69e;
 }
 
+.word-list-file-input {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: 10px;
+}
+
+.word-list-file-input::file-selector-button {
+  min-height: 34px;
+  margin-right: 10px;
+  padding: 0 11px;
+  border: 1px solid #cbd4c3;
+  border-radius: 2px;
+  background: #edf0e8;
+  color: var(--green);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.word-list-file-input::file-selector-button:hover {
+  background: #dfe6d7;
+}
+
+.word-list-file-help {
+  margin: 7px 0 0;
+  color: var(--ink-muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
 .statistics-submit {
   min-height: 42px;
   display: inline-flex;

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type ChangeEvent, type FormEvent } from 'react'
 import './App.css'
 
 const MAX_WORDS_PER_ANALYSIS = 50
@@ -23,6 +23,13 @@ type CVStatisticsReport = {
     positions: number[]
     intervals: number[]
   }[]
+}
+
+function splitWordList(value: string): string[] {
+  return value
+    .split(/[\s,;]+/)
+    .map((item) => item.trim())
+    .filter(Boolean)
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -97,6 +104,7 @@ function App() {
   const [error, setError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [wordList, setWordList] = useState('')
+  const [fileImportError, setFileImportError] = useState<string | null>(null)
   const [statistics, setStatistics] = useState<CVStatisticsReport | null>(null)
   const [statisticsError, setStatisticsError] = useState<string | null>(null)
   const [isStatisticsLoading, setIsStatisticsLoading] = useState(false)
@@ -178,14 +186,62 @@ function App() {
     }
   }
 
+  async function handleImportWordList(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget
+    const file = input.files?.[0]
+    input.value = ''
+    setFileImportError(null)
+
+    if (!file) {
+      return
+    }
+
+    if (!file.name.toLowerCase().endsWith('.txt')) {
+      setFileImportError('Обери звичайний текстовий файл із розширенням .txt.')
+      return
+    }
+
+    try {
+      const words = splitWordList(await file.text())
+
+      if (words.length === 0) {
+        setFileImportError('У файлі не знайдено слів.')
+        return
+      }
+      if (words.length > MAX_WORDS_PER_ANALYSIS) {
+        setFileImportError(
+          `Можна імпортувати не більше ніж ${MAX_WORDS_PER_ANALYSIS} слів.`,
+        )
+        return
+      }
+      if (words.some((item) => !/^[a-z]+$/i.test(item))) {
+        setFileImportError(
+          'Файл має містити лише англійські слова літерами A-Z.',
+        )
+        return
+      }
+      if (words.some((item) => item.length > 100)) {
+        setFileImportError('Довжина кожного слова не може перевищувати 100 літер.')
+        return
+      }
+
+      setWordList(words.join(', '))
+      setStatistics(null)
+      setStatisticsError(null)
+    } catch (caughtError) {
+      setFileImportError(
+        caughtError instanceof Error
+          ? `Не вдалося прочитати файл: ${caughtError.message}`
+          : 'Не вдалося прочитати файл.',
+      )
+    }
+  }
+
   async function handleAnalyzeWordList(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setStatistics(null)
     setStatisticsError(null)
-    const words = wordList
-      .split(/[\s,;]+/)
-      .map((item) => item.trim())
-      .filter(Boolean)
+    const words = splitWordList(wordList)
 
     if (words.length === 0) {
       setStatisticsError('Введи хоча б одне англійське слово.')
@@ -517,9 +573,29 @@ function App() {
                 rows={3}
                 placeholder="Наприклад: beautiful, computer, family"
                 value={wordList}
-                onChange={(event) => setWordList(event.target.value)}
+                onChange={(event) => {
+                  setWordList(event.target.value)
+                  setFileImportError(null)
+                }}
                 required
               />
+              <input
+                className="word-list-file-input"
+                id="word-list-file"
+                type="file"
+                accept=".txt,text/plain"
+                aria-label="Імпортувати список англійських слів із TXT-файлу"
+                onChange={handleImportWordList}
+              />
+              <p className="word-list-file-help">
+                TXT-файл: слова через пробіли, коми або крапки з комою; до 50
+                слів.
+              </p>
+              {fileImportError && (
+                <p className="analyzer-message analyzer-error" role="alert">
+                  {fileImportError}
+                </p>
+              )}
               <button
                 className="statistics-submit"
                 type="submit"
