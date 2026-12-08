@@ -186,6 +186,39 @@ class CVStatisticsEndpointTests(APITestCase):
         self.assertEqual(rows[1][6:], ["2", "1;5", "4"])
         self.assertEqual(rows[4][6:], ["2", "3;4", "1"])
 
+    def test_exports_the_json_report_as_a_download(self):
+        report_response = self.client.post(
+            self.url,
+            {"words": ["beautiful", "computer"]},
+            format="json",
+        )
+        export_response = self.client.post(
+            f"{self.url}json/",
+            {"words": ["beautiful", "computer"]},
+            format="json",
+        )
+
+        self.assertEqual(export_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            export_response["Content-Type"],
+            "application/json",
+        )
+        self.assertIn(
+            'attachment; filename="syllabify-cv-statistics.json"',
+            export_response["Content-Disposition"],
+        )
+        self.assertEqual(export_response.data, report_response.data)
+
+    def test_json_export_uses_the_same_validation_as_the_json_report(self):
+        response = self.client.post(
+            f"{self.url}json/",
+            {"words": ["beautiful", "qzxqzx"]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertIn("qzxqzx", response.data["detail"])
+
     def test_csv_export_uses_the_same_validation_as_the_json_report(self):
         response = self.client.post(
             f"{self.url}csv/",

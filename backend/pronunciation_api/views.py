@@ -34,6 +34,26 @@ def _serialize_pronunciation(result: Pronunciation) -> dict[str, object]:
     }
 
 
+def _serialize_cv_statistics(report: CVStatisticsReport) -> dict[str, object]:
+    return {
+        "words": [
+            _serialize_pronunciation(word)
+            for word in report.words
+        ],
+        "syllable_sequence": list(report.syllable_sequence),
+        "total_syllables": report.total_syllables,
+        "frequencies": [
+            {
+                "pattern": frequency.pattern,
+                "count": frequency.count,
+                "positions": list(frequency.positions),
+                "intervals": list(frequency.intervals),
+            }
+            for frequency in report.frequencies
+        ],
+    }
+
+
 def _analyze_word_list(
     data: object,
 ) -> tuple[CVStatisticsReport | None, Response | None]:
@@ -96,25 +116,22 @@ def cv_statistics(request: Request) -> Response:
     if report is None:
         raise RuntimeError("The CV statistics report was not created.")
 
-    return Response(
-        {
-            "words": [
-                _serialize_pronunciation(word)
-                for word in report.words
-            ],
-            "syllable_sequence": list(report.syllable_sequence),
-            "total_syllables": report.total_syllables,
-            "frequencies": [
-                {
-                    "pattern": frequency.pattern,
-                    "count": frequency.count,
-                    "positions": list(frequency.positions),
-                    "intervals": list(frequency.intervals),
-                }
-                for frequency in report.frequencies
-            ],
-        }
+    return Response(_serialize_cv_statistics(report))
+
+
+@api_view(["POST"])
+def cv_statistics_json(request: Request) -> Response:
+    report, error_response = _analyze_word_list(request.data)
+    if error_response is not None:
+        return error_response
+    if report is None:
+        raise RuntimeError("The CV statistics report was not created.")
+
+    response = Response(_serialize_cv_statistics(report))
+    response["Content-Disposition"] = (
+        'attachment; filename="syllabify-cv-statistics.json"'
     )
+    return response
 
 
 @api_view(["POST"])

@@ -102,6 +102,8 @@ function App() {
   const [isStatisticsLoading, setIsStatisticsLoading] = useState(false)
   const [csvExportError, setCsvExportError] = useState<string | null>(null)
   const [isCsvExporting, setIsCsvExporting] = useState(false)
+  const [jsonExportError, setJsonExportError] = useState<string | null>(null)
+  const [isJsonExporting, setIsJsonExporting] = useState(false)
 
   async function handleAnalyze(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -281,6 +283,56 @@ function App() {
       )
     } finally {
       setIsCsvExporting(false)
+    }
+  }
+
+  async function handleDownloadJson(report: CVStatisticsReport) {
+    setJsonExportError(null)
+    setIsJsonExporting(true)
+
+    try {
+      const response = await fetch('/api/cv-statistics/json/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          words: report.words.map((item) => item.word),
+        }),
+      })
+
+      if (!response.ok) {
+        const payload: unknown = await response.json()
+        const detail =
+          isRecord(payload) && typeof payload.detail === 'string'
+            ? payload.detail
+            : 'Не вдалося створити JSON-файл.'
+        throw new Error(detail)
+      }
+
+      if (!response.headers.get('content-type')?.includes('application/json')) {
+        throw new Error('Сервер повернув файл у невідомому форматі.')
+      }
+
+      const file = await response.blob()
+      const url = URL.createObjectURL(file)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'syllabify-cv-statistics.json'
+      document.body.append(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 0)
+    } catch (caughtError) {
+      setJsonExportError(
+        caughtError instanceof TypeError
+          ? 'Не вдалося з’єднатися із сервером. Перевір, чи запущений API.'
+          : caughtError instanceof SyntaxError
+            ? 'Сервер повернув некоректну відповідь.'
+            : caughtError instanceof Error
+              ? caughtError.message
+              : 'Не вдалося створити JSON-файл.',
+      )
+    } finally {
+      setIsJsonExporting(false)
     }
   }
 
@@ -484,14 +536,24 @@ function App() {
                 <div className="statistics-summary">
                   <strong>{statistics.words.length} слів</strong>
                   <span>{statistics.total_syllables} складів у вибірці</span>
-                  <button
-                    className="download-csv-button"
-                    type="button"
-                    onClick={() => handleDownloadCsv(statistics)}
-                    disabled={isCsvExporting}
-                  >
-                    {isCsvExporting ? 'Готуємо CSV…' : 'Завантажити CSV'}
-                  </button>
+                  <div className="statistics-export-actions">
+                    <button
+                      className="download-report-button"
+                      type="button"
+                      onClick={() => handleDownloadJson(statistics)}
+                      disabled={isJsonExporting}
+                    >
+                      {isJsonExporting ? 'Готуємо JSON…' : 'Завантажити JSON'}
+                    </button>
+                    <button
+                      className="download-report-button"
+                      type="button"
+                      onClick={() => handleDownloadCsv(statistics)}
+                      disabled={isCsvExporting}
+                    >
+                      {isCsvExporting ? 'Готуємо CSV…' : 'Завантажити CSV'}
+                    </button>
+                  </div>
                 </div>
                 <p className="statistics-label">Послідовність CV-шаблонів</p>
                 <div className="pattern-sequence">
@@ -538,6 +600,11 @@ function App() {
                 {csvExportError && (
                   <p className="analyzer-message analyzer-error" role="alert">
                     {csvExportError}
+                  </p>
+                )}
+                {jsonExportError && (
+                  <p className="analyzer-message analyzer-error" role="alert">
+                    {jsonExportError}
                   </p>
                 )}
               </div>

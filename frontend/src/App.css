@@ -628,9 +628,15 @@ h2 {
   font-size: 10px;
 }
 
-.download-csv-button {
-  min-height: 34px;
+.statistics-export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-left: auto;
+}
+
+.download-report-button {
+  min-height: 34px;
   padding: 0 11px;
   border: 1px solid #cbd4c3;
   border-radius: 2px;
@@ -642,11 +648,11 @@ h2 {
   cursor: pointer;
 }
 
-.download-csv-button:hover:not(:disabled) {
+.download-report-button:hover:not(:disabled) {
   background: #dfe6d7;
 }
 
-.download-csv-button:disabled {
+.download-report-button:disabled {
   cursor: wait;
   opacity: 0.7;
 }
