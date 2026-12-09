@@ -11,6 +11,14 @@ type PronunciationResult = {
     ipa: string
     cv_pattern: string
   }[]
+  alternatives: {
+    probability: number
+    syllabified_ipa: string
+    syllables: {
+      ipa: string
+      cv_pattern: string
+    }[]
+  }[]
 }
 
 type CVStatisticsReport = {
@@ -48,6 +56,20 @@ function isPronunciationResult(value: unknown): value is PronunciationResult {
         isRecord(syllable) &&
         typeof syllable.ipa === 'string' &&
         typeof syllable.cv_pattern === 'string',
+    ) &&
+    Array.isArray(value.alternatives) &&
+    value.alternatives.every(
+      (alternative) =>
+        isRecord(alternative) &&
+        typeof alternative.probability === 'number' &&
+        typeof alternative.syllabified_ipa === 'string' &&
+        Array.isArray(alternative.syllables) &&
+        alternative.syllables.every(
+          (syllable) =>
+            isRecord(syllable) &&
+            typeof syllable.ipa === 'string' &&
+            typeof syllable.cv_pattern === 'string',
+        ),
     )
   )
 }
@@ -175,6 +197,28 @@ function App() {
             typeof syllable.ipa === 'string' &&
             'cv_pattern' in syllable &&
             typeof syllable.cv_pattern === 'string',
+        ) ||
+        !('alternatives' in payload) ||
+        !Array.isArray(payload.alternatives) ||
+        !payload.alternatives.every(
+          (alternative) =>
+            typeof alternative === 'object' &&
+            alternative !== null &&
+            'probability' in alternative &&
+            typeof alternative.probability === 'number' &&
+            'syllabified_ipa' in alternative &&
+            typeof alternative.syllabified_ipa === 'string' &&
+            'syllables' in alternative &&
+            Array.isArray(alternative.syllables) &&
+            alternative.syllables.every(
+              (syllable: unknown) =>
+                typeof syllable === 'object' &&
+                syllable !== null &&
+                'ipa' in syllable &&
+                typeof syllable.ipa === 'string' &&
+                'cv_pattern' in syllable &&
+                typeof syllable.cv_pattern === 'string',
+            ),
         )
       ) {
         throw new Error('Сервер повернув некоректну відповідь.')
@@ -185,6 +229,7 @@ function App() {
         ipa: payload.ipa,
         syllabified_ipa: payload.syllabified_ipa,
         syllables: payload.syllables,
+        alternatives: payload.alternatives,
       })
     } catch (caughtError) {
       setError(
@@ -621,6 +666,32 @@ function App() {
                   Попередня евристика за вимовним словником і правилом
                   максимального початку; поділ може бути неоднозначним.
                 </span>
+                {result.alternatives.length > 1 && (
+                  <div className="alternative-results">
+                    <span className="result-label">Варіанти поділу</span>
+                    {result.alternatives.map((alternative, index) => (
+                      <div
+                        className="alternative-result"
+                        key={`${alternative.syllabified_ipa}-${index}`}
+                      >
+                        <strong>/{alternative.syllabified_ipa}/</strong>
+                        <span>
+                          {Math.round(alternative.probability * 100)}%
+                        </span>
+                        <div className="alternative-syllables">
+                          {alternative.syllables.map((syllable, syllableIndex) => (
+                            <span
+                              className="alternative-syllable"
+                              key={`${syllableIndex}-${syllable.ipa}`}
+                            >
+                              {syllable.ipa} <small>{syllable.cv_pattern}</small>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 <button
                   className="audio-button"
                   type="button"
@@ -866,9 +937,9 @@ function App() {
           <div className="workflow-row">
             <h2>Від написання<br />до звучання.</h2>
             <p>
-              Syllabify — курсова робота про автоматичну силабіфікацію
-              англійських слів. Починаємо з вебсайту, а далі крок за кроком
-              додаватимемо інструменти фонетичного аналізу.
+              Syllabify — проект для автоматичної силабіфікації
+              англійських слів. Починаємо з вебсайту, де можна подивитися транскрипцію та попередній поділ на склади.
+              У майбутньому додаватимемо інструменти фонетичного аналізу.
             </p>
             <span className="workflow-mark" aria-hidden="true">
               sy.

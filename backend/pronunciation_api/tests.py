@@ -31,6 +31,31 @@ class PronunciationEndpointTests(APITestCase):
                 {"ipa": "fəl", "cv_pattern": "CVC"},
             ],
         )
+        self.assertGreaterEqual(len(response.data["alternatives"]), 2)
+        self.assertTrue(
+            all(
+                alternative["probability"] >= 0
+                and alternative["syllables"]
+                for alternative in response.data["alternatives"]
+            )
+        )
+
+    def test_returns_multiple_syllabification_alternatives_for_secret(self):
+        response = self.client.post(
+            self.url,
+            {"word": "secret"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertGreaterEqual(len(response.data["alternatives"]), 2)
+        self.assertTrue(
+            any(
+                [syllable["cv_pattern"] for syllable in alternative["syllables"]]
+                == ["CV", "CCVC"]
+                for alternative in response.data["alternatives"]
+            )
+        )
 
     def test_rejects_an_invalid_word(self):
         response = self.client.post(

@@ -36,6 +36,23 @@ def _serialize_pronunciation(result: Pronunciation) -> dict[str, object]:
             {"ipa": syllable.ipa, "cv_pattern": syllable.cv_pattern}
             for syllable in result.syllables
         ],
+        "alternatives": [
+            {
+                "probability": alternative.probability,
+                "syllabified_ipa": ".".join(
+                    syllable.ipa
+                    for syllable in alternative.syllables
+                ),
+                "syllables": [
+                    {
+                        "ipa": syllable.ipa,
+                        "cv_pattern": syllable.cv_pattern,
+                    }
+                    for syllable in alternative.syllables
+                ],
+            }
+            for alternative in result.alternatives
+        ],
     }
 
 

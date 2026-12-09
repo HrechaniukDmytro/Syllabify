@@ -3,7 +3,12 @@ from dataclasses import dataclass
 
 import eng_to_ipa
 
-from syllabify_core.syllabification import Syllable, syllabify_arpabet
+from syllabify_core.syllabification import (
+    SyllabificationAlternative,
+    Syllable,
+    syllabify_arpabet,
+    syllabify_arpabet_alternatives,
+)
 
 
 class InvalidWordError(ValueError):
@@ -24,6 +29,7 @@ class Pronunciation:
     ipa: str
     syllables: tuple[Syllable, ...]
     arpabet_phonemes: tuple[str, ...]
+    alternatives: tuple[SyllabificationAlternative, ...]
 
     @property
     def syllabified_ipa(self) -> str:
@@ -56,6 +62,11 @@ def transcribe_word(word: str) -> Pronunciation:
 
     arpabet_phonemes = tuple(selected_phonemes.split())
     syllables = syllabify_arpabet(selected_phonemes, ipa)
+    alternatives = syllabify_arpabet_alternatives(
+        selected_phonemes,
+        ipa,
+        limit=3,
+    )
 
     if "".join(syllable.ipa for syllable in syllables) != ipa:
         raise RuntimeError(
@@ -68,4 +79,5 @@ def transcribe_word(word: str) -> Pronunciation:
         ipa=ipa,
         syllables=syllables,
         arpabet_phonemes=arpabet_phonemes,
+        alternatives=alternatives,
     )

@@ -17,7 +17,11 @@ from syllabify_core.speech import (
     synthesize_phonemes,
     synthesize_pronunciation,
 )
-from syllabify_core.syllabification import Syllable
+from syllabify_core.syllabification import (
+    SyllabificationAlternative,
+    Syllable,
+    syllabify_arpabet_alternatives,
+)
 
 __all__ = [
     "CVStatisticsReport",
@@ -27,11 +31,13 @@ __all__ = [
     "PatternStatistics",
     "Pronunciation",
     "PronunciationNotFoundError",
+    "SyllabificationAlternative",
     "Syllable",
     "SpeechSynthesisError",
     "analyze_words",
     "arpabet_to_espeak",
     "synthesize_phonemes",
     "synthesize_pronunciation",
+    "syllabify_arpabet_alternatives",
     "transcribe_word",
 ]

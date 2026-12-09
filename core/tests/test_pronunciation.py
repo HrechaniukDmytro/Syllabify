@@ -3,6 +3,7 @@ import pytest
 from syllabify_core import (
     InvalidWordError,
     PronunciationNotFoundError,
+    syllabify_arpabet_alternatives,
     transcribe_word,
 )
 
@@ -88,3 +89,36 @@ def test_preserves_stress_placement_from_the_dictionary():
     result = transcribe_word("quickly")
 
     assert result.syllabified_ipa.replace(".", "") == result.ipa
+
+
+def test_generates_ranked_mop_alternatives():
+    result = transcribe_word("beautiful")
+    alternatives = syllabify_arpabet_alternatives(
+        " ".join(result.arpabet_phonemes),
+        result.ipa,
+        limit=3,
+    )
+
+    assert len(alternatives) >= 2
+    assert alternatives[0].probability >= alternatives[-1].probability
+    assert round(sum(item.probability for item in alternatives), 6) == 1.0
+    assert [
+        tuple(syllable.arpabet_phonemes for syllable in item.syllables)
+        for item in alternatives
+    ] == [
+        (
+            ("b", "y", "uw1"),
+            ("t", "ah0"),
+            ("f", "ah0", "l"),
+        ),
+        (
+            ("b", "y", "uw1"),
+            ("t", "ah0", "f"),
+            ("ah0", "l"),
+        ),
+        (
+            ("b", "y", "uw1", "t"),
+            ("ah0",),
+            ("f", "ah0", "l"),
+        ),
+    ]
