@@ -23,6 +23,10 @@ from syllabify_core.syllabification import (
     syllabify_arpabet_alternatives,
 )
 from syllabify_core.crf_model import rescore_syllabification_alternatives
+from syllabify_core.crf_model import (
+    SyllabificationEvaluation,
+    evaluate_builtin_corpus,
+)
 
 __all__ = [
     "CVStatisticsReport",
@@ -33,6 +37,7 @@ __all__ = [
     "Pronunciation",
     "PronunciationNotFoundError",
     "SyllabificationAlternative",
+    "SyllabificationEvaluation",
     "Syllable",
     "SpeechSynthesisError",
     "analyze_words",
@@ -41,5 +46,6 @@ __all__ = [
     "synthesize_pronunciation",
     "rescore_syllabification_alternatives",
     "syllabify_arpabet_alternatives",
+    "evaluate_builtin_corpus",
     "transcribe_word",
 ]

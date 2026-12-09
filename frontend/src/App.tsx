@@ -48,6 +48,14 @@ function splitWordList(value: string): string[] {
     .filter(Boolean)
 }
 
+function formatAlternativeProbability(probability: number): string {
+  const percentage = probability * 100
+  if (percentage > 0 && percentage < 0.5) {
+    return '<1%'
+  }
+  return `${Math.round(percentage)}%`
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
@@ -748,6 +756,10 @@ function App() {
                 {result.alternatives.length > 1 && (
                   <div className="alternative-results">
                     <span className="result-label">Варіанти поділу</span>
+                    <span className="result-note">
+                      Орієнтовний рейтинг прототипу CRF; відсотки нормовані
+                      лише серед показаних варіантів.
+                    </span>
                     {result.alternatives.map((alternative, index) => (
                       <div
                         className="alternative-result"
@@ -755,7 +767,7 @@ function App() {
                       >
                         <strong>/{alternative.syllabified_ipa}/</strong>
                         <span>
-                          {Math.round(alternative.probability * 100)}%
+                          {formatAlternativeProbability(alternative.probability)}
                         </span>
                         <div className="alternative-syllables">
                           {alternative.syllables.map((syllable, syllableIndex) => (

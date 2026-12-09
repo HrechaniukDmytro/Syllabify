@@ -1,12 +1,13 @@
 import math
 import tempfile
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pycrfsuite
 
 from syllabify_core.syllabification import (
     SyllabificationAlternative,
+    syllabify_arpabet,
 )
 
 
@@ -86,6 +87,15 @@ _VOWELS = {
 _CRF_TAGGER: pycrfsuite.Tagger | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class SyllabificationEvaluation:
+    examples: int
+    mop_exact_accuracy: float
+    crf_exact_accuracy: float
+    mop_boundary_f1: float
+    crf_boundary_f1: float
+
+
 def _phone_base(token: str) -> str:
     return token[:-1].lower() if token[-1:] in {"0", "1", "2"} else token.lower()
 
@@ -141,14 +151,17 @@ def _labels_for_syllables(
     return labels
 
 
-def _load_training_data() -> tuple[
-    list[list[dict[str, str | int]]],
-    list[list[str]],
+def _load_training_examples() -> list[
+    tuple[
+        str,
+        tuple[str, ...],
+        list[dict[str, str | int]],
+        list[str],
+    ]
 ]:
     import eng_to_ipa
 
-    feature_sequences: list[list[dict[str, str | int]]] = []
-    label_sequences: list[list[str]] = []
+    examples = []
 
     for word, syllable_phonemes in BUILTIN_SYLLABLE_CORPUS:
         pronunciations = eng_to_ipa.get_cmu([word])
@@ -172,10 +185,43 @@ def _load_training_data() -> tuple[
 
         flat_phonemes = tuple(selected.split())
         lengths = tuple(len(group.split()) for group in syllable_phonemes)
-        feature_sequences.append(_feature_sequence(flat_phonemes))
-        label_sequences.append(_labels_for_syllables(flat_phonemes, lengths))
+        examples.append(
+            (
+                word,
+                flat_phonemes,
+                _feature_sequence(flat_phonemes),
+                _labels_for_syllables(flat_phonemes, lengths),
+            )
+        )
 
-    return feature_sequences, label_sequences
+    return examples
+
+
+def _fit_tagger(
+    examples: list[
+        tuple[
+            str,
+            tuple[str, ...],
+            list[dict[str, str | int]],
+            list[str],
+        ]
+    ],
+) -> pycrfsuite.Tagger:
+    trainer = pycrfsuite.Trainer(algorithm="lbfgs", verbose=False)
+    trainer.set("c1", "0.1")
+    trainer.set("c2", "0.1")
+    trainer.set("max_iterations", "50")
+    trainer.set("feature.possible_transitions", "1")
+
+    for _, _, features, labels in examples:
+        trainer.append(features, labels)
+
+    with tempfile.TemporaryDirectory() as temporary_directory:
+        model_path = Path(temporary_directory) / "syllabification.crfsuite"
+        trainer.train(str(model_path))
+        tagger = pycrfsuite.Tagger()
+        tagger.open(str(model_path))
+        return tagger
 
 
 def _train_tagger() -> pycrfsuite.Tagger | None:
@@ -184,26 +230,12 @@ def _train_tagger() -> pycrfsuite.Tagger | None:
     if _CRF_TAGGER is not None:
         return _CRF_TAGGER
 
-    feature_sequences, label_sequences = _load_training_data()
-    if not feature_sequences:
+    examples = _load_training_examples()
+    if not examples:
         return None
 
-    trainer = pycrfsuite.Trainer(algorithm="lbfgs", verbose=False)
-    trainer.set("c1", "0.1")
-    trainer.set("c2", "0.1")
-    trainer.set("max_iterations", "50")
-    trainer.set("feature.possible_transitions", "1")
-
-    for features, labels in zip(feature_sequences, label_sequences):
-        trainer.append(features, labels)
-
-    with tempfile.TemporaryDirectory() as temporary_directory:
-        model_path = Path(temporary_directory) / "builtin-syllabification.crfsuite"
-        trainer.train(str(model_path))
-        tagger = pycrfsuite.Tagger()
-        tagger.open(str(model_path))
-        _CRF_TAGGER = tagger
-        return _CRF_TAGGER
+    _CRF_TAGGER = _fit_tagger(examples)
+    return _CRF_TAGGER
 
 
 def rescore_syllabification_alternatives(
@@ -230,10 +262,7 @@ def rescore_syllabification_alternatives(
         except ValueError:
             continue
 
-        score = sum(
-            math.log(max(tagger.marginal(label, index), 1e-12))
-            for index, label in enumerate(labels)
-        )
+        score = math.log(max(tagger.probability(labels), 1e-12))
         scores.append(score)
 
     if len(scores) != len(alternatives):
@@ -252,4 +281,76 @@ def rescore_syllabification_alternatives(
     return tuple(
         replace(alternative, probability=probability)
         for alternative, probability in zip(alternatives, probabilities)
+    )
+
+
+def _boundary_positions(labels: list[str] | tuple[str, ...]) -> set[int]:
+    return {
+        index + 1
+        for index, label in enumerate(labels[:-1])
+        if label in {"E", "S"}
+    }
+
+
+def _boundary_f1(
+    predicted: set[tuple[int, int]],
+    expected: set[tuple[int, int]],
+) -> float:
+    true_positives = len(predicted & expected)
+    false_positives = len(predicted - expected)
+    false_negatives = len(expected - predicted)
+    denominator = 2 * true_positives + false_positives + false_negatives
+    return 1.0 if denominator == 0 else 2 * true_positives / denominator
+
+
+def evaluate_builtin_corpus() -> SyllabificationEvaluation:
+    import eng_to_ipa
+
+    examples = _load_training_examples()
+    if len(examples) < 2:
+        raise RuntimeError("At least two labeled examples are required to evaluate.")
+
+    mop_correct = 0
+    crf_correct = 0
+    mop_boundaries: set[tuple[int, int]] = set()
+    crf_boundaries: set[tuple[int, int]] = set()
+    expected_boundaries: set[tuple[int, int]] = set()
+    evaluated = 0
+
+    for held_out_index, example in enumerate(examples):
+        word, phonemes, features, expected_labels = example
+        training_examples = [
+            item
+            for index, item in enumerate(examples)
+            if index != held_out_index
+        ]
+        tagger = _fit_tagger(training_examples)
+        predicted_labels = tagger.tag(features)
+
+        ipa = eng_to_ipa.convert(word)
+        mop_syllables = syllabify_arpabet(" ".join(phonemes), ipa)
+        mop_lengths = tuple(
+            len(syllable.arpabet_phonemes)
+            for syllable in mop_syllables
+        )
+        mop_labels = _labels_for_syllables(phonemes, mop_lengths)
+
+        expected = _boundary_positions(expected_labels)
+        mop = _boundary_positions(mop_labels)
+        predicted = _boundary_positions(predicted_labels)
+        mop_correct += mop == expected
+        crf_correct += predicted == expected
+        mop_boundaries.update((held_out_index, position) for position in mop)
+        crf_boundaries.update((held_out_index, position) for position in predicted)
+        expected_boundaries.update(
+            (held_out_index, position) for position in expected
+        )
+        evaluated += 1
+
+    return SyllabificationEvaluation(
+        examples=evaluated,
+        mop_exact_accuracy=mop_correct / evaluated,
+        crf_exact_accuracy=crf_correct / evaluated,
+        mop_boundary_f1=_boundary_f1(mop_boundaries, expected_boundaries),
+        crf_boundary_f1=_boundary_f1(crf_boundaries, expected_boundaries),
     )

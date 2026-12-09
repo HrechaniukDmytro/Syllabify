@@ -3,6 +3,7 @@ import pytest
 from syllabify_core import (
     InvalidWordError,
     PronunciationNotFoundError,
+    evaluate_builtin_corpus,
     syllabify_arpabet_alternatives,
     transcribe_word,
 )
@@ -132,3 +133,13 @@ def test_crf_rescoring_returns_normalized_probabilities():
         sum(alternative.probability for alternative in result.alternatives),
         6,
     ) == 1.0
+
+
+def test_evaluates_crf_against_mop_without_training_on_held_out_words():
+    evaluation = evaluate_builtin_corpus()
+
+    assert evaluation.examples >= 20
+    assert 0 <= evaluation.mop_exact_accuracy <= 1
+    assert 0 <= evaluation.crf_exact_accuracy <= 1
+    assert 0 <= evaluation.mop_boundary_f1 <= 1
+    assert 0 <= evaluation.crf_boundary_f1 <= 1
