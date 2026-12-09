@@ -1,4 +1,5 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
+import { apiUrl } from './api'
 import './App.css'
 
 const MAX_WORDS_PER_ANALYSIS = 50
@@ -177,7 +178,7 @@ function App() {
     setHistoryError(null)
     setIsHistoryLoading(true)
     try {
-      const response = await fetch('/api/history/')
+      const response = await fetch(await apiUrl('/api/history/'))
       const payload: unknown = await response.json()
       if (
         !response.ok ||
@@ -222,7 +223,9 @@ function App() {
   async function clearHistory() {
     setHistoryError(null)
     try {
-      const response = await fetch('/api/history/', { method: 'DELETE' })
+      const response = await fetch(await apiUrl('/api/history/'), {
+        method: 'DELETE',
+      })
       if (!response.ok) {
         throw new Error('Не вдалося очистити історію.')
       }
@@ -246,7 +249,7 @@ function App() {
     setIsLoading(true)
 
     try {
-      const response = await fetch('/api/pronunciation/', {
+      const response = await fetch(await apiUrl('/api/pronunciation/'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ word }),
@@ -344,7 +347,7 @@ function App() {
     setIsAudioLoading(true)
 
     try {
-      const response = await fetch('/api/pronunciation/audio/', {
+      const response = await fetch(await apiUrl('/api/pronunciation/audio/'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(
@@ -458,7 +461,7 @@ function App() {
 
     setIsStatisticsLoading(true)
     try {
-      const response = await fetch('/api/cv-statistics/', {
+      const response = await fetch(await apiUrl('/api/cv-statistics/'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ words }),
@@ -502,7 +505,7 @@ function App() {
     setIsCsvExporting(true)
 
     try {
-      const response = await fetch('/api/cv-statistics/csv/', {
+      const response = await fetch(await apiUrl('/api/cv-statistics/csv/'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -552,7 +555,7 @@ function App() {
     setIsJsonExporting(true)
 
     try {
-      const response = await fetch('/api/cv-statistics/json/', {
+      const response = await fetch(await apiUrl('/api/cv-statistics/json/'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

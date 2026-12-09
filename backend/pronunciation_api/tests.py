@@ -12,6 +12,23 @@ from syllabify_core import (
 )
 
 
+class DesktopCorsTests(APITestCase):
+    def test_allows_tauri_origins_to_call_the_api(self):
+        for origin in ("http://tauri.localhost", "tauri://localhost"):
+            with self.subTest(origin=origin):
+                response = self.client.options(
+                    "/api/history/",
+                    HTTP_ORIGIN=origin,
+                    HTTP_ACCESS_CONTROL_REQUEST_METHOD="GET",
+                )
+
+                self.assertEqual(response.status_code, status.HTTP_200_OK)
+                self.assertEqual(
+                    response["Access-Control-Allow-Origin"],
+                    origin,
+                )
+
+
 class PronunciationEndpointTests(APITestCase):
     url = "/api/pronunciation/"
 

@@ -1,4 +1,5 @@
 import os
+import sys
 from pathlib import Path
 
 
@@ -34,3 +35,33 @@ DATABASES = {
 }
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+if getattr(sys, "frozen", False):
+    if sys.platform == "win32":
+        default_data_dir = Path(
+            os.environ.get(
+                "LOCALAPPDATA",
+                Path.home() / "AppData" / "Local",
+            )
+        )
+    elif sys.platform == "darwin":
+        default_data_dir = Path.home() / "Library" / "Application Support"
+    else:
+        default_data_dir = Path(
+            os.environ.get(
+                "XDG_DATA_HOME",
+                Path.home() / ".local" / "share",
+            )
+        )
+    data_dir = Path(os.environ.get("SYLLABIFY_DATA_DIR", default_data_dir))
+    data_dir = data_dir / "Syllabify"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    DATABASES["default"]["NAME"] = data_dir / "db.sqlite3"
+
+INSTALLED_APPS.insert(0, "corsheaders")
+MIDDLEWARE.insert(0, "corsheaders.middleware.CorsMiddleware")
+CORS_ALLOWED_ORIGINS = [
+    "http://localhost:5173",
+    "http://tauri.localhost",
+    "tauri://localhost",
+]

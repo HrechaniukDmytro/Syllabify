@@ -15,24 +15,18 @@ npm run dev
 ## Десктопна оболонка (Tauri 2)
 
 Для розробки потрібні Rust, Microsoft C++ Build Tools і WebView2 Runtime.
-Запусти API в окремому терміналі:
-
-```powershell
-cd backend
-..\core\.venv\Scripts\python.exe manage.py runserver 8000
-```
-
-Потім у другому терміналі:
+Перед першим запуском встанови Python-залежності, описані нижче, та виконай:
 
 ```powershell
 cd frontend
 npm install
-npm run tauri dev
+npm run tauri:dev
 ```
 
-Цей перший етап додає Tauri-оболонку до наявного React-інтерфейсу. У dev-режимі
-запити до API проходять через Vite proxy; автоматичний запуск локального API
-та пакування його як sidecar для автономної роботи — наступний етап.
+Команда збирає Python API у sidecar, запускає його на локальному loopback-порті
+та відкриває desktop-застосунок. SQLite-база desktop-застосунку зберігається у
+папці даних користувача. Для запуску лише вебсайту API, як і раніше, треба
+запускати окремо.
 
 ## Обчислювальне ядро та API
 
@@ -41,7 +35,7 @@ npm run tauri dev
 ```powershell
 cd core
 py -3.14 -m venv .venv
-.\.venv\Scripts\python -m pip install -e ".[test]"
+.\.venv\Scripts\python -m pip install -e ".[test,desktop]"
 .\.venv\Scripts\python -m pytest
 .\.venv\Scripts\python -m pip install -r ..\backend\requirements.txt
 ```
