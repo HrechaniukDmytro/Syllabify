@@ -24,12 +24,16 @@ from syllabify_core.syllabification import (
 )
 from syllabify_core.crf_model import rescore_syllabification_alternatives
 from syllabify_core.crf_model import (
+    CorpusFormatError,
     SyllabificationEvaluation,
     evaluate_builtin_corpus,
+    evaluate_labeled_corpus,
+    load_labeled_corpus,
 )
 
 __all__ = [
     "CVStatisticsReport",
+    "CorpusFormatError",
     "EspeakNGUnavailableError",
     "InvalidWordError",
     "MAX_WORDS_PER_ANALYSIS",
@@ -47,5 +51,7 @@ __all__ = [
     "rescore_syllabification_alternatives",
     "syllabify_arpabet_alternatives",
     "evaluate_builtin_corpus",
+    "evaluate_labeled_corpus",
+    "load_labeled_corpus",
     "transcribe_word",
 ]

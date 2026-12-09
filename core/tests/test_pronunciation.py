@@ -1,9 +1,12 @@
 import pytest
 
 from syllabify_core import (
+    CorpusFormatError,
     InvalidWordError,
     PronunciationNotFoundError,
     evaluate_builtin_corpus,
+    evaluate_labeled_corpus,
+    load_labeled_corpus,
     syllabify_arpabet_alternatives,
     transcribe_word,
 )
@@ -143,3 +146,85 @@ def test_evaluates_crf_against_mop_without_training_on_held_out_words():
     assert 0 <= evaluation.crf_exact_accuracy <= 1
     assert 0 <= evaluation.mop_boundary_f1 <= 1
     assert 0 <= evaluation.crf_boundary_f1 <= 1
+
+
+def test_loads_external_arpabet_corpus_and_checks_it_against_cmudict(tmp_path):
+    corpus_path = tmp_path / "syllables.csv"
+    corpus_path.write_text(
+        "word,arpabet_syllables\n"
+        "beautiful,\"B Y UW1 | T AH0 | F AH0 L\"\n"
+        "secret,\"S IY1 | K R IH0 T\"\n",
+        encoding="utf-8",
+    )
+
+    examples = load_labeled_corpus(corpus_path)
+
+    assert [example[0] for example in examples] == ["beautiful", "secret"]
+    assert len(examples[0][1]) == len(examples[0][3])
+    assert evaluate_labeled_corpus(examples).examples == 2
+
+
+def test_configured_corpus_is_used_for_crf_training(monkeypatch, tmp_path):
+    import syllabify_core.crf_model as crf_model
+
+    corpus_path = tmp_path / "syllables.csv"
+    corpus_path.write_text(
+        "word,arpabet_syllables\n"
+        "beautiful,\"B Y UW1 | T AH0 | F AH0 L\"\n"
+        "secret,\"S IY1 | K R IH0 T\"\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SYLLABIFY_CRF_CORPUS", str(corpus_path))
+
+    examples = crf_model._configured_training_examples()
+
+    assert [example[0] for example in examples] == ["beautiful", "secret"]
+
+
+def test_validates_configured_corpus_even_without_alternatives(
+    monkeypatch, tmp_path
+):
+    import syllabify_core.crf_model as crf_model
+
+    monkeypatch.setattr(crf_model, "_CRF_TAGGER", None)
+    monkeypatch.setenv(
+        "SYLLABIFY_CRF_CORPUS",
+        str(tmp_path / "missing.csv"),
+    )
+
+    with pytest.raises(CorpusFormatError, match="Could not read corpus file"):
+        transcribe_word("fire")
+
+
+def test_missing_external_corpus_reports_a_format_error(tmp_path):
+    with pytest.raises(CorpusFormatError, match="Could not read corpus file"):
+        load_labeled_corpus(tmp_path / "missing.csv")
+
+
+@pytest.mark.parametrize(
+    ("csv_content", "error"),
+    [
+        (
+            "word,arpabet_syllables\nbeautiful,\"B Y UW1 | T AH0 | F AH0 L\"\n",
+            "at least two",
+        ),
+        (
+            "word,arpabet_syllables\nbeautiful,\"B Y UW1 | T AH0 | Q AH0\"\nsecret,\"S IY1 | K R IH0 T\"\n",
+            "unknown ARPAbet phone",
+        ),
+        (
+            "word,arpabet_syllables\nbeautiful,\"B Y UW1 | T AH0 | F AH0 L\"\nbeautiful,\"B Y UW1 | T AH0 | F AH0 L\"\n",
+            "duplicate word",
+        ),
+        (
+            "word,arpabet_syllables\nbeautiful,\"B Y UW1 | T AH0\"\nsecret,\"S IY1 | K R IH0 T\"\n",
+            "do not match",
+        ),
+    ],
+)
+def test_rejects_invalid_external_corpus(csv_content, error, tmp_path):
+    corpus_path = tmp_path / "invalid.csv"
+    corpus_path.write_text(csv_content, encoding="utf-8")
+
+    with pytest.raises(CorpusFormatError, match=error):
+        load_labeled_corpus(corpus_path)

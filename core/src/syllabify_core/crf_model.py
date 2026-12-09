@@ -1,7 +1,11 @@
+import csv
 import math
+import os
+import re
 import tempfile
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import TypeAlias
 
 import pycrfsuite
 
@@ -85,6 +89,16 @@ _VOWELS = {
 }
 
 _CRF_TAGGER: pycrfsuite.Tagger | None = None
+TrainingExample: TypeAlias = tuple[
+    str,
+    tuple[str, ...],
+    list[dict[str, str | int]],
+    list[str],
+]
+
+
+class CorpusFormatError(ValueError):
+    """Raised when a labeled syllabification corpus is invalid."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,12 +166,7 @@ def _labels_for_syllables(
 
 
 def _load_training_examples() -> list[
-    tuple[
-        str,
-        tuple[str, ...],
-        list[dict[str, str | int]],
-        list[str],
-    ]
+    TrainingExample
 ]:
     import eng_to_ipa
 
@@ -197,15 +206,15 @@ def _load_training_examples() -> list[
     return examples
 
 
+def _configured_training_examples() -> list[TrainingExample]:
+    corpus_path = os.environ.get("SYLLABIFY_CRF_CORPUS")
+    if corpus_path:
+        return load_labeled_corpus(corpus_path)
+    return _load_training_examples()
+
+
 def _fit_tagger(
-    examples: list[
-        tuple[
-            str,
-            tuple[str, ...],
-            list[dict[str, str | int]],
-            list[str],
-        ]
-    ],
+    examples: list[TrainingExample],
 ) -> pycrfsuite.Tagger:
     trainer = pycrfsuite.Trainer(algorithm="lbfgs", verbose=False)
     trainer.set("c1", "0.1")
@@ -230,7 +239,7 @@ def _train_tagger() -> pycrfsuite.Tagger | None:
     if _CRF_TAGGER is not None:
         return _CRF_TAGGER
 
-    examples = _load_training_examples()
+    examples = _configured_training_examples()
     if not examples:
         return None
 
@@ -242,11 +251,11 @@ def rescore_syllabification_alternatives(
     phonemes: tuple[str, ...],
     alternatives: tuple[SyllabificationAlternative, ...],
 ) -> tuple[SyllabificationAlternative, ...]:
-    if len(alternatives) < 2:
+    if len(alternatives) < 2 and not os.environ.get("SYLLABIFY_CRF_CORPUS"):
         return alternatives
 
     tagger = _train_tagger()
-    if tagger is None:
+    if tagger is None or len(alternatives) < 2:
         return alternatives
 
     features = _feature_sequence(phonemes)
@@ -304,9 +313,105 @@ def _boundary_f1(
 
 
 def evaluate_builtin_corpus() -> SyllabificationEvaluation:
+    return evaluate_labeled_corpus(_load_training_examples())
+
+
+def load_labeled_corpus(path: str | Path) -> list[TrainingExample]:
     import eng_to_ipa
 
-    examples = _load_training_examples()
+    corpus_path = Path(path)
+    examples: list[TrainingExample] = []
+    seen_words: set[str] = set()
+
+    try:
+        with corpus_path.open("r", encoding="utf-8-sig", newline="") as corpus_file:
+            reader = csv.DictReader(corpus_file)
+            if reader.fieldnames is None or not {
+                "word",
+                "arpabet_syllables",
+            }.issubset(reader.fieldnames):
+                raise CorpusFormatError(
+                    "CSV must have 'word' and 'arpabet_syllables' columns."
+                )
+
+            for line_number, row in enumerate(reader, start=2):
+                word = (row.get("word") or "").strip().lower()
+                syllable_text = row.get("arpabet_syllables") or ""
+                if not re.fullmatch(r"[a-z]+", word):
+                    raise CorpusFormatError(
+                        f"Line {line_number}: word must contain only A-Z letters."
+                    )
+                if word in seen_words:
+                    raise CorpusFormatError(
+                        f"Line {line_number}: duplicate word {word!r}."
+                    )
+
+                groups = tuple(
+                    tuple(phone.lower() for phone in group.split())
+                    for group in syllable_text.split("|")
+                )
+                if not groups or any(not group for group in groups):
+                    raise CorpusFormatError(
+                        f"Line {line_number}: provide non-empty syllables "
+                        "separated by '|'."
+                    )
+
+                phonemes = tuple(phone for group in groups for phone in group)
+                try:
+                    for phone in phonemes:
+                        phone_base = _phone_base(phone)
+                        if phone_base not in eng_to_ipa.phones:
+                            raise CorpusFormatError(
+                                f"Line {line_number}: unknown ARPAbet phone "
+                                f"{phone!r}."
+                            )
+                except KeyError as error:
+                    raise CorpusFormatError(
+                        f"Line {line_number}: unknown ARPAbet phone "
+                        f"{error.args[0]!r}."
+                    ) from error
+
+                pronunciations = eng_to_ipa.get_cmu([word])
+                if not pronunciations or not any(
+                    tuple(pronunciation.split()) == phonemes
+                    for pronunciation in pronunciations[0]
+                ):
+                    raise CorpusFormatError(
+                        f"Line {line_number}: ARPAbet phones do not match "
+                        f"a CMU pronunciation for {word!r}."
+                    )
+
+                lengths = tuple(len(group) for group in groups)
+                examples.append(
+                    (
+                        word,
+                        phonemes,
+                        _feature_sequence(phonemes),
+                        _labels_for_syllables(phonemes, lengths),
+                    )
+                )
+                seen_words.add(word)
+    except OSError as error:
+        raise CorpusFormatError(
+            f"Could not read corpus file {corpus_path}: {error}"
+        ) from error
+    except csv.Error as error:
+        raise CorpusFormatError(
+            f"Could not parse corpus file {corpus_path}: {error}"
+        ) from error
+
+    if len(examples) < 2:
+        raise CorpusFormatError(
+            "The corpus must contain at least two valid labeled words."
+        )
+    return examples
+
+
+def evaluate_labeled_corpus(
+    examples: list[TrainingExample],
+) -> SyllabificationEvaluation:
+    import eng_to_ipa
+
     if len(examples) < 2:
         raise RuntimeError("At least two labeled examples are required to evaluate.")
 
@@ -318,7 +423,7 @@ def evaluate_builtin_corpus() -> SyllabificationEvaluation:
     evaluated = 0
 
     for held_out_index, example in enumerate(examples):
-        word, phonemes, features, expected_labels = example
+        _, phonemes, features, expected_labels = example
         training_examples = [
             item
             for index, item in enumerate(examples)
@@ -327,7 +432,7 @@ def evaluate_builtin_corpus() -> SyllabificationEvaluation:
         tagger = _fit_tagger(training_examples)
         predicted_labels = tagger.tag(features)
 
-        ipa = eng_to_ipa.convert(word)
+        ipa = eng_to_ipa.cmu_to_ipa([[" ".join(phonemes)]])[0][0]
         mop_syllables = syllabify_arpabet(" ".join(phonemes), ipa)
         mop_lengths = tuple(
             len(syllable.arpabet_phonemes)

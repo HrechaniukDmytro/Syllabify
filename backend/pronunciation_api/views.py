@@ -8,6 +8,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 
 from syllabify_core import (
+    CorpusFormatError,
     EspeakNGUnavailableError,
     InvalidWordError,
     CVStatisticsReport,
@@ -100,6 +101,11 @@ def _analyze_word_list(
             },
             status=status.HTTP_404_NOT_FOUND,
         )
+    except CorpusFormatError as error:
+        return None, Response(
+            {"detail": f"Некоректний корпус для навчання CRF: {error}"},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
 
     return report, None
 
@@ -126,6 +132,11 @@ def pronunciation(request: Request) -> Response:
                 )
             },
             status=status.HTTP_404_NOT_FOUND,
+        )
+    except CorpusFormatError as error:
+        return Response(
+            {"detail": f"Некоректний корпус для навчання CRF: {error}"},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
         )
 
     PronunciationHistory.objects.update_or_create(
@@ -183,6 +194,11 @@ def pronunciation_audio(request: Request) -> HttpResponse | Response:
                 )
             },
             status=status.HTTP_404_NOT_FOUND,
+        )
+    except CorpusFormatError as error:
+        return Response(
+            {"detail": f"Некоректний корпус для навчання CRF: {error}"},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
         )
 
     syllable_index = serializer.validated_data.get("syllable_index")

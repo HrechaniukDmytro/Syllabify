@@ -5,7 +5,11 @@ from unittest.mock import patch
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from syllabify_core import EspeakNGUnavailableError, SpeechSynthesisError
+from syllabify_core import (
+    CorpusFormatError,
+    EspeakNGUnavailableError,
+    SpeechSynthesisError,
+)
 
 
 class PronunciationEndpointTests(APITestCase):
@@ -85,6 +89,23 @@ class PronunciationEndpointTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn("word", response.data)
+
+    def test_reports_a_misconfigured_crf_corpus(self):
+        with patch(
+            "pronunciation_api.views.transcribe_word",
+            side_effect=CorpusFormatError("Corpus file was not found."),
+        ):
+            response = self.client.post(
+                self.url,
+                {"word": "beautiful"},
+                format="json",
+            )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+        self.assertIn("Corpus file was not found.", response.data["detail"])
 
     def test_saves_and_returns_pronunciation_history(self):
         first_response = self.client.post(
@@ -215,9 +236,43 @@ class PronunciationAudioEndpointTests(APITestCase):
         )
         self.assertIn("Audio generation failed.", response.data["detail"])
 
+    def test_reports_a_misconfigured_crf_corpus(self):
+        with patch(
+            "pronunciation_api.views.transcribe_word",
+            side_effect=CorpusFormatError("Corpus file was not found."),
+        ):
+            response = self.client.post(
+                self.url,
+                {"word": "beautiful"},
+                format="json",
+            )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+        self.assertIn("Corpus file was not found.", response.data["detail"])
+
 
 class CVStatisticsEndpointTests(APITestCase):
     url = "/api/cv-statistics/"
+
+    def test_reports_a_misconfigured_crf_corpus(self):
+        with patch(
+            "pronunciation_api.views.analyze_words",
+            side_effect=CorpusFormatError("Corpus file was not found."),
+        ):
+            response = self.client.post(
+                self.url,
+                {"words": ["beautiful"]},
+                format="json",
+            )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+        self.assertIn("Corpus file was not found.", response.data["detail"])
 
     def test_returns_sequence_frequency_and_syllable_intervals(self):
         response = self.client.post(
