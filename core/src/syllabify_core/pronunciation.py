@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 import eng_to_ipa
 
+from syllabify_core.crf_model import rescore_syllabification_alternatives
 from syllabify_core.syllabification import (
     SyllabificationAlternative,
     Syllable,
@@ -66,6 +67,10 @@ def transcribe_word(word: str) -> Pronunciation:
         selected_phonemes,
         ipa,
         limit=3,
+    )
+    alternatives = rescore_syllabification_alternatives(
+        arpabet_phonemes,
+        alternatives,
     )
 
     if "".join(syllable.ipa for syllable in syllables) != ipa:

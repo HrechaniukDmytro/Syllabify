@@ -9,6 +9,7 @@ description = "Core pronunciation and syllabification tools for Syllabify"
 requires-python = ">=3.11"
 dependencies = [
     "eng-to-ipa>=0.0.2,<1.0",
+    "python-crfsuite>=0.9.11,<1.0",
 ]
 
 [project.optional-dependencies]

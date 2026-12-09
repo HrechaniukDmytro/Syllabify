@@ -122,3 +122,13 @@ def test_generates_ranked_mop_alternatives():
             ("f", "ah0", "l"),
         ),
     ]
+
+
+def test_crf_rescoring_returns_normalized_probabilities():
+    result = transcribe_word("secret")
+
+    assert len(result.alternatives) >= 2
+    assert round(
+        sum(alternative.probability for alternative in result.alternatives),
+        6,
+    ) == 1.0

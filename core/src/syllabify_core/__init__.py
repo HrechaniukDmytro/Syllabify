@@ -22,6 +22,7 @@ from syllabify_core.syllabification import (
     Syllable,
     syllabify_arpabet_alternatives,
 )
+from syllabify_core.crf_model import rescore_syllabification_alternatives
 
 __all__ = [
     "CVStatisticsReport",
@@ -38,6 +39,7 @@ __all__ = [
     "arpabet_to_espeak",
     "synthesize_phonemes",
     "synthesize_pronunciation",
+    "rescore_syllabification_alternatives",
     "syllabify_arpabet_alternatives",
     "transcribe_word",
 ]
