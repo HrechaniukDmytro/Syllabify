@@ -599,6 +599,63 @@ h2 {
   font-size: 10px;
 }
 
+.history-block {
+  width: 100%;
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid #dce2d5;
+}
+
+.history-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.history-clear {
+  border: 0;
+  background: transparent;
+  color: #a13d32;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.history-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.history-item {
+  display: grid;
+  min-width: 88px;
+  padding: 6px 8px;
+  border: 1px solid #dce2d5;
+  background: #f9faf7;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.history-item strong {
+  font-family: var(--display);
+  font-size: 12px;
+}
+
+.history-item span,
+.history-item small {
+  color: #73786c;
+  font-size: 9px;
+}
+
+.history-empty {
+  margin: 0;
+  color: #73786c;
+  font-size: 10px;
+}
+
 .audio-button {
   min-height: 36px;
   margin-top: 8px;

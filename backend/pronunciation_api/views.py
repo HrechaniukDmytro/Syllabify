@@ -20,6 +20,7 @@ from syllabify_core import (
     transcribe_word,
 )
 
+from .models import PronunciationHistory
 from .serializers import (
     CVStatisticsRequestSerializer,
     PronunciationAudioRequestSerializer,
@@ -127,7 +128,37 @@ def pronunciation(request: Request) -> Response:
             status=status.HTTP_404_NOT_FOUND,
         )
 
+    PronunciationHistory.objects.update_or_create(
+        word=result.word,
+        defaults={
+            "ipa": result.ipa,
+            "syllabified_ipa": result.syllabified_ipa,
+            "cv_sequence": [
+                syllable.cv_pattern
+                for syllable in result.syllables
+            ],
+        },
+    )
     return Response(_serialize_pronunciation(result))
+
+
+@api_view(["GET", "DELETE"])
+def pronunciation_history(request: Request) -> Response:
+    if request.method == "DELETE":
+        PronunciationHistory.objects.all().delete()
+        return Response({"deleted": True})
+
+    history = [
+        {
+            "word": item.word,
+            "ipa": item.ipa,
+            "syllabified_ipa": item.syllabified_ipa,
+            "cv_sequence": item.cv_sequence,
+            "created_at": item.created_at.isoformat(),
+        }
+        for item in PronunciationHistory.objects.all()[:20]
+    ]
+    return Response({"history": history})
 
 
 @api_view(["POST"])

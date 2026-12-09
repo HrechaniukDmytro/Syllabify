@@ -33,6 +33,14 @@ type CVStatisticsReport = {
   }[]
 }
 
+type HistoryItem = {
+  word: string
+  ipa: string
+  syllabified_ipa: string
+  cv_sequence: string[]
+  created_at: string
+}
+
 function splitWordList(value: string): string[] {
   return value
     .split(/[\s,;]+/)
@@ -138,6 +146,9 @@ function App() {
   const [isCsvExporting, setIsCsvExporting] = useState(false)
   const [jsonExportError, setJsonExportError] = useState<string | null>(null)
   const [isJsonExporting, setIsJsonExporting] = useState(false)
+  const [history, setHistory] = useState<HistoryItem[]>([])
+  const [historyError, setHistoryError] = useState<string | null>(null)
+  const [isHistoryLoading, setIsHistoryLoading] = useState(false)
   const maxPatternFrequency = statistics
     ? Math.max(...statistics.frequencies.map((item) => item.count))
     : 0
@@ -149,6 +160,73 @@ function App() {
 
     return () => URL.revokeObjectURL(audioUrl)
   }, [audioUrl])
+
+  useEffect(() => {
+    void loadHistory()
+  }, [])
+
+  async function loadHistory() {
+    setHistoryError(null)
+    setIsHistoryLoading(true)
+    try {
+      const response = await fetch('/api/history/')
+      const payload: unknown = await response.json()
+      if (
+        !response.ok ||
+        typeof payload !== 'object' ||
+        payload === null ||
+        !('history' in payload) ||
+        !Array.isArray(payload.history)
+      ) {
+        throw new Error('Не вдалося завантажити історію.')
+      }
+
+      const items = payload.history.filter(
+        (item): item is HistoryItem =>
+          typeof item === 'object' &&
+          item !== null &&
+          'word' in item &&
+          typeof item.word === 'string' &&
+          'ipa' in item &&
+          typeof item.ipa === 'string' &&
+          'syllabified_ipa' in item &&
+          typeof item.syllabified_ipa === 'string' &&
+          'cv_sequence' in item &&
+          Array.isArray(item.cv_sequence) &&
+          item.cv_sequence.every(
+            (pattern: unknown) => typeof pattern === 'string',
+          ) &&
+          'created_at' in item &&
+          typeof item.created_at === 'string',
+      )
+      setHistory(items)
+    } catch (caughtError) {
+      setHistoryError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : 'Не вдалося завантажити історію.',
+      )
+    } finally {
+      setIsHistoryLoading(false)
+    }
+  }
+
+  async function clearHistory() {
+    setHistoryError(null)
+    try {
+      const response = await fetch('/api/history/', { method: 'DELETE' })
+      if (!response.ok) {
+        throw new Error('Не вдалося очистити історію.')
+      }
+      setHistory([])
+    } catch (caughtError) {
+      setHistoryError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : 'Не вдалося очистити історію.',
+      )
+    }
+  }
 
   async function handleAnalyze(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -231,6 +309,7 @@ function App() {
         syllables: payload.syllables,
         alternatives: payload.alternatives,
       })
+      await loadHistory()
     } catch (caughtError) {
       setError(
         caughtError instanceof TypeError
@@ -720,6 +799,45 @@ function App() {
                     </audio>
                   </>
                 )}
+                <div className="history-block">
+                  <div className="history-heading">
+                    <span className="result-label">Історія аналізів</span>
+                    {history.length > 0 && (
+                      <button
+                        type="button"
+                        className="history-clear"
+                        onClick={clearHistory}
+                      >
+                        Очистити
+                      </button>
+                    )}
+                  </div>
+                  {historyError && (
+                    <p className="analyzer-message analyzer-error" role="alert">
+                      {historyError}
+                    </p>
+                  )}
+                  {isHistoryLoading ? (
+                    <p className="history-empty">Завантаження…</p>
+                  ) : history.length === 0 ? (
+                    <p className="history-empty">Ще немає збережених аналізів.</p>
+                  ) : (
+                    <div className="history-list">
+                      {history.map((item) => (
+                        <button
+                          type="button"
+                          className="history-item"
+                          key={`${item.word}-${item.created_at}`}
+                          onClick={() => setWord(item.word)}
+                        >
+                          <strong>{item.word}</strong>
+                          <span>/{item.syllabified_ipa}/</span>
+                          <small>{item.cv_sequence.join(' · ')}</small>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
             {!error && !result && (

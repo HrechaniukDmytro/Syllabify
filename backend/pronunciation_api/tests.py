@@ -86,6 +86,32 @@ class PronunciationEndpointTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn("word", response.data)
 
+    def test_saves_and_returns_pronunciation_history(self):
+        first_response = self.client.post(
+            self.url,
+            {"word": "beautiful"},
+            format="json",
+        )
+        history_response = self.client.get("/api/history/")
+
+        self.assertEqual(first_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(history_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(history_response.data["history"][0]["word"], "beautiful")
+        self.assertEqual(
+            history_response.data["history"][0]["cv_sequence"],
+            ["CCV", "CV", "CVC"],
+        )
+
+    def test_clears_pronunciation_history(self):
+        self.client.post(self.url, {"word": "beautiful"}, format="json")
+        response = self.client.delete("/api/history/")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            self.client.get("/api/history/").data["history"],
+            [],
+        )
+
 
 class PronunciationAudioEndpointTests(APITestCase):
     url = "/api/pronunciation/audio/"
