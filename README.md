@@ -12,6 +12,28 @@ npm install
 npm run dev
 ```
 
+## Десктопна оболонка (Tauri 2)
+
+Для розробки потрібні Rust, Microsoft C++ Build Tools і WebView2 Runtime.
+Запусти API в окремому терміналі:
+
+```powershell
+cd backend
+..\core\.venv\Scripts\python.exe manage.py runserver 8000
+```
+
+Потім у другому терміналі:
+
+```powershell
+cd frontend
+npm install
+npm run tauri dev
+```
+
+Цей перший етап додає Tauri-оболонку до наявного React-інтерфейсу. У dev-режимі
+запити до API проходять через Vite proxy; автоматичний запуск локального API
+та пакування його як sidecar для автономної роботи — наступний етап.
+
 ## Обчислювальне ядро та API
 
 Потрібен Python 3.11 або новіший.
