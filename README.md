@@ -29,7 +29,9 @@ npm run tauri:dev
 запускати окремо.
 
 GitHub Actions перевіряє тести ядра й API та збирає desktop-застосунок із
-sidecar на Windows, Linux і macOS. CI-збірка не створює інсталяторів.
+sidecar на Windows, Linux і macOS. Ручний запуск workflow у GitHub Actions після
+успішних перевірок також створює MSI, DEB і DMG-інсталятори як тимчасові
+артефакти на 14 днів. Це непідписані тестові збірки, а не офіційний реліз.
 
 ## Обчислювальне ядро та API
 

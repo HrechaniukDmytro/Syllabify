@@ -95,3 +95,91 @@ jobs:
       - name: Build desktop app and API sidecar
         working-directory: frontend
         run: npm run tauri -- build --debug --no-bundle
+
+  package:
+    if: github.event_name == 'workflow_dispatch'
+    needs: validate
+    name: Package on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            bundle: deb
+            platform: linux
+          - os: macos-latest
+            bundle: dmg
+            platform: macos
+          - os: windows-latest
+            bundle: msi
+            platform: windows
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux desktop dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes \
+            build-essential \
+            curl \
+            file \
+            libgtk-3-dev \
+            libssl-dev \
+            libwebkit2gtk-4.1-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            wget
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Create Python virtual environment
+        run: python -m venv core/.venv
+
+      - name: Add Windows virtual environment to PATH
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          "$env:GITHUB_WORKSPACE\core\.venv\Scripts" >> $env:GITHUB_PATH
+
+      - name: Add Unix virtual environment to PATH
+        if: runner.os != 'Windows'
+        run: echo "$GITHUB_WORKSPACE/core/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e "core[desktop]" -r backend/requirements.txt
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build installer
+        working-directory: frontend
+        run: npm run tauri -- build --ci --bundles ${{ matrix.bundle }}
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: syllabify-${{ matrix.platform }}-${{ runner.arch }}
+          path: frontend/src-tauri/target/release/bundle/${{ matrix.bundle }}/
+          if-no-files-found: error
+          retention-days: 14
