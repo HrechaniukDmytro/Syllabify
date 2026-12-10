@@ -807,7 +807,7 @@ function App() {
                     <audio
                       className="pronunciation-audio"
                       controls
-                      preload="none"
+                      preload="metadata"
                       src={audioUrl}
                     >
                       Браузер не підтримує відтворення аудіо.
