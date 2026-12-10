@@ -1,4 +1,6 @@
 import subprocess
+import wave
+from io import BytesIO
 from pathlib import Path
 
 import pytest
@@ -9,6 +11,7 @@ from syllabify_core import (
     SpeechSynthesisError,
     arpabet_to_espeak,
     synthesize_pronunciation,
+    synthesize_syllables,
     transcribe_word,
 )
 
@@ -73,6 +76,38 @@ def test_synthesizes_to_a_complete_wav_file(monkeypatch):
     audio = synthesize_pronunciation(pronunciation)
 
     assert audio == wav_header
+
+
+def test_synthesizes_syllables_with_silence_between_them(monkeypatch):
+    segment = BytesIO()
+    with wave.open(segment, "wb") as audio:
+        audio.setnchannels(1)
+        audio.setsampwidth(2)
+        audio.setframerate(22050)
+        audio.writeframes(b"\x01\x00" * 2)
+
+    calls = []
+
+    def fake_synthesize(phonemes):
+        calls.append(tuple(phonemes))
+        return segment.getvalue()
+
+    monkeypatch.setattr(speech, "synthesize_phonemes", fake_synthesize)
+
+    combined = synthesize_syllables((("S", "IY1"), ("K", "R", "IH0", "T")))
+
+    with wave.open(BytesIO(combined), "rb") as audio:
+        pause_frames = round(22050 * 0.18)
+        frames = audio.readframes(audio.getnframes())
+
+    assert calls == [("S", "IY1"), ("K", "R", "IH0", "T")]
+    assert len(frames) == (4 + pause_frames * 2 + 4)
+    assert frames[4 : 4 + pause_frames * 2] == bytes(pause_frames * 2)
+
+
+def test_rejects_empty_syllable_audio_input():
+    with pytest.raises(ValueError, match="non-empty syllable"):
+        synthesize_syllables((("S",), ()))
 
 
 def test_reports_when_espeak_ng_is_not_installed(monkeypatch):

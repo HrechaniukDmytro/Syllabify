@@ -336,7 +336,10 @@ function App() {
     }
   }
 
-  async function handlePlayPronunciation(syllableIndex?: number) {
+  async function handlePlayPronunciation(
+    syllableIndex?: number,
+    alternativeIndex?: number,
+  ) {
     if (!result) {
       return
     }
@@ -347,14 +350,22 @@ function App() {
     setIsAudioLoading(true)
 
     try {
+      const audioRequest: {
+        word: string
+        syllable_index?: number
+        alternative_index?: number
+      } = { word: result.word }
+      if (syllableIndex !== undefined) {
+        audioRequest.syllable_index = syllableIndex
+      }
+      if (alternativeIndex !== undefined) {
+        audioRequest.alternative_index = alternativeIndex
+      }
+
       const response = await fetch(await apiUrl('/api/pronunciation/audio/'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(
-          syllableIndex === undefined
-            ? { word: result.word }
-            : { word: result.word, syllable_index: syllableIndex },
-        ),
+        body: JSON.stringify(audioRequest),
       })
 
       if (!response.ok) {
@@ -372,9 +383,11 @@ function App() {
       const audioBlob = await response.blob()
       setAudioUrl(URL.createObjectURL(audioBlob))
       setAudioLabel(
-        syllableIndex === undefined
-          ? `Слово ${result.word}`
-          : `Склад ${syllableIndex}`,
+        alternativeIndex !== undefined
+          ? `Варіант ${alternativeIndex} з паузами`
+          : syllableIndex === undefined
+            ? `Слово ${result.word}`
+            : `Склад ${syllableIndex}`,
       )
     } catch (caughtError) {
       setAudioError(
@@ -761,7 +774,8 @@ function App() {
                     <span className="result-label">Варіанти поділу</span>
                     <span className="result-note">
                       Орієнтовний рейтинг прототипу CRF; відсотки нормовані
-                      лише серед показаних варіантів.
+                      лише серед показаних варіантів. Кнопка ▶ додає короткі
+                      паузи між складами.
                     </span>
                     {result.alternatives.map((alternative, index) => (
                       <div
@@ -782,6 +796,17 @@ function App() {
                             </span>
                           ))}
                         </div>
+                        <button
+                          className="alternative-audio-button"
+                          type="button"
+                          aria-label={`Прослухати варіант ${index + 1} з паузами між складами`}
+                          onClick={() =>
+                            handlePlayPronunciation(undefined, index + 1)
+                          }
+                          disabled={isAudioLoading}
+                        >
+                          ▶
+                        </button>
                       </div>
                     ))}
                   </div>

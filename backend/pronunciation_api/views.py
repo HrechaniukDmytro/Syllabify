@@ -18,6 +18,7 @@ from syllabify_core import (
     analyze_words,
     synthesize_phonemes,
     synthesize_pronunciation,
+    synthesize_syllables,
     transcribe_word,
 )
 
@@ -201,12 +202,32 @@ def pronunciation_audio(request: Request) -> HttpResponse | Response:
             status=status.HTTP_503_SERVICE_UNAVAILABLE,
         )
 
-    syllable_index = serializer.validated_data.get("syllable_index")
-    if syllable_index is not None and syllable_index > len(result.syllables):
+    alternative_index = serializer.validated_data.get("alternative_index")
+    if (
+        alternative_index is not None
+        and alternative_index > len(result.alternatives)
+    ):
         return Response(
             {
                 "detail": (
-                    f"У слові «{result.word}» лише {len(result.syllables)} "
+                    f"У слова «{result.word}» лише "
+                    f"{len(result.alternatives)} варіанти поділу."
+                )
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    syllables = (
+        result.alternatives[alternative_index - 1].syllables
+        if alternative_index is not None
+        else result.syllables
+    )
+    syllable_index = serializer.validated_data.get("syllable_index")
+    if syllable_index is not None and syllable_index > len(syllables):
+        return Response(
+            {
+                "detail": (
+                    f"У слові «{result.word}» лише {len(syllables)} "
                     "склади."
                 )
             },
@@ -214,11 +235,15 @@ def pronunciation_audio(request: Request) -> HttpResponse | Response:
         )
 
     try:
-        if syllable_index is None:
+        if alternative_index is not None and syllable_index is None:
+            audio = synthesize_syllables(
+                tuple(syllable.arpabet_phonemes for syllable in syllables)
+            )
+        elif syllable_index is None:
             audio = synthesize_pronunciation(result)
         else:
             audio = synthesize_phonemes(
-                result.syllables[syllable_index - 1].arpabet_phonemes
+                syllables[syllable_index - 1].arpabet_phonemes
             )
     except EspeakNGUnavailableError as error:
         return Response(
@@ -232,8 +257,13 @@ def pronunciation_audio(request: Request) -> HttpResponse | Response:
         )
 
     response = HttpResponse(audio, content_type="audio/wav")
+    filename = (
+        f"{result.word}-alternative-{alternative_index}.wav"
+        if alternative_index is not None
+        else f"{result.word}.wav"
+    )
     response["Content-Disposition"] = (
-        f'inline; filename="{result.word}.wav"'
+        f'inline; filename="{filename}"'
     )
     return response
 

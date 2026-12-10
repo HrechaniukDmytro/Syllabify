@@ -9,6 +9,7 @@ from syllabify_core import (
     CorpusFormatError,
     EspeakNGUnavailableError,
     SpeechSynthesisError,
+    transcribe_word,
 )
 
 
@@ -185,6 +186,59 @@ class PronunciationAudioEndpointTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response["Content-Type"], "audio/wav")
         synthesize.assert_called_once_with(("t", "ah0"))
+
+    @patch("pronunciation_api.views.synthesize_syllables", return_value=b"wav")
+    def test_returns_audio_for_a_selected_syllabification_alternative(
+        self,
+        synthesize,
+    ):
+        alternative = transcribe_word("secret").alternatives[1]
+        expected_syllables = tuple(
+            syllable.arpabet_phonemes
+            for syllable in alternative.syllables
+        )
+        response = self.client.post(
+            self.url,
+            {"word": "secret", "alternative_index": 2},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response["Content-Type"], "audio/wav")
+        self.assertEqual(
+            response["Content-Disposition"],
+            'inline; filename="secret-alternative-2.wav"',
+        )
+        synthesize.assert_called_once_with(expected_syllables)
+
+    def test_rejects_an_alternative_index_outside_the_word(self):
+        response = self.client.post(
+            self.url,
+            {"word": "secret", "alternative_index": 100},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("варіанти поділу", response.data["detail"])
+
+    @patch("pronunciation_api.views.synthesize_phonemes", return_value=b"wav")
+    def test_returns_audio_for_a_syllable_in_a_selected_alternative(
+        self,
+        synthesize,
+    ):
+        syllable = transcribe_word("secret").alternatives[1].syllables[0]
+        response = self.client.post(
+            self.url,
+            {
+                "word": "secret",
+                "alternative_index": 2,
+                "syllable_index": 1,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        synthesize.assert_called_once_with(syllable.arpabet_phonemes)
 
     def test_rejects_a_syllable_index_outside_the_word(self):
         response = self.client.post(

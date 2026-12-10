@@ -16,6 +16,7 @@ from syllabify_core.speech import (
     arpabet_to_espeak,
     synthesize_phonemes,
     synthesize_pronunciation,
+    synthesize_syllables,
 )
 from syllabify_core.syllabification import (
     SyllabificationAlternative,
@@ -48,6 +49,7 @@ __all__ = [
     "arpabet_to_espeak",
     "synthesize_phonemes",
     "synthesize_pronunciation",
+    "synthesize_syllables",
     "rescore_syllabification_alternatives",
     "syllabify_arpabet_alternatives",
     "evaluate_builtin_corpus",

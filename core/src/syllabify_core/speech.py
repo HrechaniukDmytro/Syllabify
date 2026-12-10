@@ -2,7 +2,9 @@ import os
 import shutil
 import subprocess
 import tempfile
+import wave
 from collections.abc import Sequence
+from io import BytesIO
 from pathlib import Path
 
 from syllabify_core.pronunciation import Pronunciation
@@ -78,6 +80,7 @@ _ARPABET_VOWELS = {
     "uw",
 }
 _ESPEAK_TIMEOUT_SECONDS = 30
+_SYLLABLE_PAUSE_SECONDS = 0.18
 
 
 def arpabet_to_espeak(phonemes: Sequence[str]) -> str:
@@ -174,6 +177,74 @@ def synthesize_phonemes(phonemes: Sequence[str]) -> bytes:
         raise SpeechSynthesisError("eSpeak NG returned an invalid WAV file.")
 
     return audio
+
+
+def synthesize_syllables(
+    syllable_phonemes: Sequence[Sequence[str]],
+) -> bytes:
+    syllables = tuple(tuple(phonemes) for phonemes in syllable_phonemes)
+    if not syllables or any(not phonemes for phonemes in syllables):
+        raise ValueError("At least one non-empty syllable is required.")
+
+    segments = tuple(synthesize_phonemes(phonemes) for phonemes in syllables)
+    output = BytesIO()
+    audio_format: tuple[int, int, int, str] | None = None
+
+    with wave.open(output, "wb") as combined:
+        for index, segment in enumerate(segments):
+            try:
+                with wave.open(BytesIO(segment), "rb") as syllable_audio:
+                    parameters = syllable_audio.getparams()
+                    current_format = (
+                        parameters.nchannels,
+                        parameters.sampwidth,
+                        parameters.framerate,
+                        parameters.comptype,
+                    )
+                    if parameters.comptype != "NONE" or parameters.nframes == 0:
+                        raise SpeechSynthesisError(
+                            "eSpeak NG returned unsupported or empty syllable audio."
+                        )
+
+                    if audio_format is None:
+                        audio_format = current_format
+                        combined.setnchannels(parameters.nchannels)
+                        combined.setsampwidth(parameters.sampwidth)
+                        combined.setframerate(parameters.framerate)
+                    elif current_format != audio_format:
+                        raise SpeechSynthesisError(
+                            "eSpeak NG returned incompatible audio formats."
+                        )
+
+                    frames = syllable_audio.readframes(parameters.nframes)
+                    expected_size = (
+                        parameters.nframes
+                        * parameters.nchannels
+                        * parameters.sampwidth
+                    )
+                    if len(frames) != expected_size:
+                        raise SpeechSynthesisError(
+                            "eSpeak NG returned incomplete syllable audio."
+                        )
+
+                    combined.writeframesraw(frames)
+                    if index + 1 < len(segments):
+                        pause_frames = round(
+                            parameters.framerate * _SYLLABLE_PAUSE_SECONDS
+                        )
+                        silence_sample = (
+                            b"\x80"
+                            if parameters.sampwidth == 1
+                            else bytes(parameters.sampwidth)
+                        )
+                        silence_frame = silence_sample * parameters.nchannels
+                        combined.writeframesraw(silence_frame * pause_frames)
+            except (EOFError, wave.Error) as error:
+                raise SpeechSynthesisError(
+                    "eSpeak NG returned WAV data that could not be combined."
+                ) from error
+
+    return output.getvalue()
 
 
 def _find_espeak_ng() -> str:

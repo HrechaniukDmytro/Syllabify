@@ -13,6 +13,7 @@ class PronunciationRequestSerializer(serializers.Serializer):
 
 class PronunciationAudioRequestSerializer(PronunciationRequestSerializer):
     syllable_index = serializers.IntegerField(min_value=1, required=False)
+    alternative_index = serializers.IntegerField(min_value=1, required=False)
 
 
 class CVStatisticsRequestSerializer(serializers.Serializer):
