@@ -1,0 +1,18 @@
+Corpus provenance and attribution
+
+The 500-entry syllabified pronunciation corpus in this directory is a subset
+of Carnegie Mellon Pronouncing Dictionary 0.6 (August 8, 1998), distributed
+in syllabified form as MeloTTS melo/text/cmudict.rep:
+https://github.com/myshell-ai/MeloTTS/blob/209145371cff8fc3bd60d7be902ea69cbdb7965a/melo/text/cmudict.rep
+
+The source header identifies the dictionary as copyright 1998 Carnegie Mellon
+University, states that use for research or commercial purposes is unrestricted,
+and requests acknowledgement when the material is used or redistributed.
+CMUdict does not guarantee the accuracy of its entries.
+
+Entries were retained only when their alphabetic word form and flattened
+ARPAbet pronunciation match the current CMU pronunciation dictionary used by
+eng_to_ipa. The 25 existing seed words were retained with their source labels.
+The remaining entries were selected from alphabetic words of at least three
+letters with two or more syllables, ordered by SHA-256 of the lowercase word;
+the final CSV is sorted alphabetically. The source syllable groups are preserved.

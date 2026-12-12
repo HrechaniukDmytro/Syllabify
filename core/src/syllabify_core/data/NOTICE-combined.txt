@@ -1,0 +1,15 @@
+Combined syllabification corpus attribution
+
+This file describes syllabified_cmudict_combined_980.csv.
+
+The corpus combines the 500-entry broad CMUdict subset described in NOTICE.txt
+with the 500-entry frequency-selected subset described in NOTICE-frequency.txt.
+The 20 overlapping words had identical syllabified pronunciations, so they
+were included once; the resulting corpus has 980 unique words and no conflicting
+labels. It inherits the attribution and CC BY-SA 4.0 terms described in
+NOTICE-frequency.txt for the frequency-selected vocabulary.
+
+All syllabified pronunciations originate from CMUdict 0.6 (August 8, 1998),
+distributed in syllabified form as MeloTTS melo/text/cmudict.rep at commit
+209145371cff8fc3bd60d7be902ea69cbdb7965a:
+https://github.com/myshell-ai/MeloTTS/blob/209145371cff8fc3bd60d7be902ea69cbdb7965a/melo/text/cmudict.rep

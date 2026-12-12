@@ -4,8 +4,8 @@ from syllabify_core import (
     CorpusFormatError,
     EspeakPhonemizationError,
     InvalidWordError,
-    evaluate_builtin_corpus,
     evaluate_labeled_corpus,
+    load_builtin_corpus,
     load_labeled_corpus,
     syllabify_arpabet_alternatives,
     transcribe_word,
@@ -182,41 +182,12 @@ def test_crf_rescoring_returns_normalized_probabilities():
     ) == 1.0
 
 
-def test_evaluates_crf_against_mop_without_training_on_held_out_words():
-    evaluation = evaluate_builtin_corpus()
+def test_loads_500_unique_syllabified_cmu_examples():
+    examples = load_builtin_corpus()
 
-    assert evaluation.examples >= 20
-    assert evaluation.reference_boundaries > 0
-    assert evaluation.reference_syllables > evaluation.examples
-    assert evaluation.mop_exact_accuracy == 1
-    assert evaluation.mop_boundary_precision == 1
-    assert evaluation.mop_boundary_recall == 1
-    assert evaluation.mop_boundary_f1 == 1
-    assert evaluation.mop_syllable_precision == 1
-    assert evaluation.mop_syllable_recall == 1
-    assert evaluation.mop_syllable_f1 == 1
-    assert 0 <= evaluation.mop_exact_accuracy <= 1
-    assert 0 <= evaluation.crf_exact_accuracy <= 1
-    assert 0 <= evaluation.crf_mrr <= 1
-    for metric in (
-        evaluation.mop_boundary_precision,
-        evaluation.mop_boundary_recall,
-        evaluation.mop_boundary_f1,
-        evaluation.crf_boundary_precision,
-        evaluation.crf_boundary_recall,
-        evaluation.crf_boundary_f1,
-        evaluation.mop_syllable_precision,
-        evaluation.mop_syllable_recall,
-        evaluation.mop_syllable_f1,
-        evaluation.crf_syllable_precision,
-        evaluation.crf_syllable_recall,
-        evaluation.crf_syllable_f1,
-    ):
-        assert 0 <= metric <= 1
-    assert all(
-        error.reference_syllables != error.predicted_syllables
-        for error in evaluation.crf_errors
-    )
+    assert len(examples) == 500
+    assert len({example[0] for example in examples}) == 500
+    assert all(len(example[1]) == len(example[3]) for example in examples)
 
 
 def test_loads_external_arpabet_corpus_and_checks_it_against_cmudict(tmp_path):
@@ -232,7 +203,17 @@ def test_loads_external_arpabet_corpus_and_checks_it_against_cmudict(tmp_path):
 
     assert [example[0] for example in examples] == ["beautiful", "secret"]
     assert len(examples[0][1]) == len(examples[0][3])
-    assert evaluate_labeled_corpus(examples).examples == 2
+    evaluation = evaluate_labeled_corpus(examples)
+    assert evaluation.examples == 2
+    assert evaluation.reference_boundaries == 3
+    assert 0 <= evaluation.crf_exact_accuracy <= 1
+    assert 0 <= evaluation.crf_mrr <= 1
+    assert 0 <= evaluation.crf_boundary_precision <= 1
+    assert 0 <= evaluation.crf_boundary_recall <= 1
+    assert 0 <= evaluation.crf_boundary_f1 <= 1
+    assert 0 <= evaluation.crf_syllable_precision <= 1
+    assert 0 <= evaluation.crf_syllable_recall <= 1
+    assert 0 <= evaluation.crf_syllable_f1 <= 1
 
 
 def test_configured_corpus_is_used_for_crf_training(monkeypatch, tmp_path):

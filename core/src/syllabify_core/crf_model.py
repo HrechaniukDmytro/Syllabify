@@ -16,34 +16,6 @@ from syllabify_core.syllabification import (
 )
 
 
-BUILTIN_SYLLABLE_CORPUS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("eye", ("ay1",)),
-    ("beautiful", ("b y uw1", "t ah0", "f ah0 l")),
-    ("computer", ("k ah0 m", "p y uw1", "t er0")),
-    ("family", ("f ae1", "m ah0", "l iy0")),
-    ("secret", ("s iy1", "k r ih0 t")),
-    ("wonderful", ("w ah1 n", "d er0", "f ah0 l")),
-    ("people", ("p iy1", "p ah0 l")),
-    ("little", ("l ih1", "t ah0 l")),
-    ("water", ("w ao1", "t er0")),
-    ("paper", ("p ey1", "p er0")),
-    ("music", ("m y uw1", "z ih0 k")),
-    ("city", ("s ih1", "t iy0")),
-    ("happy", ("h ae1", "p iy0")),
-    ("orange", ("ao1", "r ih0 n d zh")),
-    ("student", ("s t uw1", "d ah0 n t")),
-    ("window", ("w ih1 n", "d ow0")),
-    ("morning", ("m ao1 r", "n ih0 ng")),
-    ("evening", ("iy1 v", "n ih0 ng")),
-    ("answer", ("ae1 n", "s er0")),
-    ("garden", ("g aa1 r", "d ah0 n")),
-    ("yellow", ("y eh1", "l ow0")),
-    ("purple", ("p er1", "p ah0 l")),
-    ("simple", ("s ih1 m", "p ah0 l")),
-    ("table", ("t ey1", "b ah0 l")),
-    ("market", ("m aa1 r", "k ih0 t")),
-)
-
 _SONORITY = {
     "p": 1,
     "t": 1,
@@ -190,42 +162,8 @@ def _labels_for_syllables(
 def _load_training_examples() -> list[
     TrainingExample
 ]:
-    import eng_to_ipa
-
-    examples = []
-
-    for word, syllable_phonemes in BUILTIN_SYLLABLE_CORPUS:
-        pronunciations = eng_to_ipa.get_cmu([word])
-        if not pronunciations:
-            continue
-
-        selected = next(
-            (
-                pronunciation
-                for pronunciation in pronunciations[0]
-                if tuple(pronunciation.split()) == tuple(
-                    phone
-                    for group in syllable_phonemes
-                    for phone in group.split()
-                )
-            ),
-            None,
-        )
-        if selected is None:
-            continue
-
-        flat_phonemes = tuple(selected.split())
-        lengths = tuple(len(group.split()) for group in syllable_phonemes)
-        examples.append(
-            (
-                word,
-                flat_phonemes,
-                _feature_sequence(flat_phonemes),
-                _labels_for_syllables(flat_phonemes, lengths),
-            )
-        )
-
-    return examples
+    corpus_path = Path(__file__).parent / "data" / "syllabified_cmudict_500.csv"
+    return load_labeled_corpus(corpus_path)
 
 
 def _configured_training_examples() -> list[TrainingExample]:
@@ -380,6 +318,9 @@ def load_labeled_corpus(path: str | Path) -> list[TrainingExample]:
     corpus_path = Path(path)
     examples: list[TrainingExample] = []
     seen_words: set[str] = set()
+    parsed_rows: list[
+        tuple[int, str, tuple[str, ...], tuple[tuple[str, ...], ...]]
+    ] = []
 
     try:
         with corpus_path.open("r", encoding="utf-8-sig", newline="") as corpus_file:
@@ -429,25 +370,7 @@ def load_labeled_corpus(path: str | Path) -> list[TrainingExample]:
                         f"{error.args[0]!r}."
                     ) from error
 
-                pronunciations = eng_to_ipa.get_cmu([word])
-                if not pronunciations or not any(
-                    tuple(pronunciation.split()) == phonemes
-                    for pronunciation in pronunciations[0]
-                ):
-                    raise CorpusFormatError(
-                        f"Line {line_number}: ARPAbet phones do not match "
-                        f"a CMU pronunciation for {word!r}."
-                    )
-
-                lengths = tuple(len(group) for group in groups)
-                examples.append(
-                    (
-                        word,
-                        phonemes,
-                        _feature_sequence(phonemes),
-                        _labels_for_syllables(phonemes, lengths),
-                    )
-                )
+                parsed_rows.append((line_number, word, phonemes, groups))
                 seen_words.add(word)
     except OSError as error:
         raise CorpusFormatError(
@@ -457,6 +380,32 @@ def load_labeled_corpus(path: str | Path) -> list[TrainingExample]:
         raise CorpusFormatError(
             f"Could not parse corpus file {corpus_path}: {error}"
         ) from error
+
+    for batch_start in range(0, len(parsed_rows), 500):
+        batch = parsed_rows[batch_start : batch_start + 500]
+        pronunciations = eng_to_ipa.get_cmu([word for _, word, _, _ in batch])
+        for (line_number, word, phonemes, groups), word_pronunciations in zip(
+            batch,
+            pronunciations,
+        ):
+            if not any(
+                tuple(pronunciation.split()) == phonemes
+                for pronunciation in word_pronunciations
+            ):
+                raise CorpusFormatError(
+                    f"Line {line_number}: ARPAbet phones do not match "
+                    f"a CMU pronunciation for {word!r}."
+                )
+
+            lengths = tuple(len(group) for group in groups)
+            examples.append(
+                (
+                    word,
+                    phonemes,
+                    _feature_sequence(phonemes),
+                    _labels_for_syllables(phonemes, lengths),
+                )
+            )
 
     if len(examples) < 2:
         raise CorpusFormatError(

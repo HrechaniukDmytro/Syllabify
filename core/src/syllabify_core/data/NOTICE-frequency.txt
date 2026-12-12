@@ -1,0 +1,27 @@
+Frequency-selected syllabification corpus attribution
+
+This file describes syllabified_cmudict_frequency_500.csv.
+
+Word selection is based on the English 50,000-word frequency list in
+FrequencyWords, generated from OpenSubtitles 2018. The source list is pinned
+to commit 525f9b560de45753a5ea01069454e72e9aa541c6:
+https://github.com/hermitdave/FrequencyWords/blob/525f9b560de45753a5ea01069454e72e9aa541c6/content/2018/en/en_50k.txt
+
+FrequencyWords attributes the list content to CC BY-SA 4.0:
+https://creativecommons.org/licenses/by-sa/4.0/
+Attribution: Hermit Dave, FrequencyWords, OpenSubtitles 2018. The list content
+was filtered to alphabetic words with at least two syllables, checked against
+the project's CMU pronunciation dictionary, and reduced to the 500 highest-
+frequency matching entries. The frequency counts themselves are not included
+in this corpus. This frequency-based selection is made available under
+CC BY-SA 4.0.
+
+Syllable labels come from CMUdict 0.6 (August 8, 1998), distributed in
+syllabified form as MeloTTS melo/text/cmudict.rep at commit
+209145371cff8fc3bd60d7be902ea69cbdb7965a:
+https://github.com/myshell-ai/MeloTTS/blob/209145371cff8fc3bd60d7be902ea69cbdb7965a/melo/text/cmudict.rep
+
+The CMUdict source header identifies the dictionary as copyright 1998
+Carnegie Mellon University, permits research and commercial use without
+restriction, and requests acknowledgement. It also warns that entries may
+contain errors.

@@ -8,6 +8,11 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).resolve().parents[2]
 BACKEND_DIR = ROOT_DIR / "backend"
 CORE_SOURCE_DIR = ROOT_DIR / "core" / "src"
+CORE_DATA_DIR = (
+    CORE_SOURCE_DIR
+    / "syllabify_core"
+    / "data"
+)
 TAURI_DIR = ROOT_DIR / "frontend" / "src-tauri"
 BUILD_DIR = TAURI_DIR / "target" / "sidecar"
 DIST_DIR = BUILD_DIR / "dist"
@@ -56,6 +61,8 @@ def main() -> None:
         str(BACKEND_DIR),
         "--paths",
         str(CORE_SOURCE_DIR),
+        "--add-data",
+        f"{CORE_DATA_DIR}{os.pathsep}syllabify_core/data",
         "--collect-all",
         "eng_to_ipa",
         "--collect-all",
