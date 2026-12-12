@@ -6,6 +6,7 @@ import wave
 from collections.abc import Sequence
 from io import BytesIO
 from pathlib import Path
+from typing import Literal
 
 from syllabify_core.pronunciation import Pronunciation
 
@@ -85,56 +86,138 @@ _ARPABET_VOWELS = {
 }
 _ESPEAK_TIMEOUT_SECONDS = 30
 _SYLLABLE_PAUSE_SECONDS = 0.18
+_ESPEAK_IGNORED_SYMBOLS = frozenset(";:=~_%|#- \t\r\n")
+_ESPEAK_STRESS_MARKERS = {
+    "'": "1",
+    ",": "2",
+    "%": "0",
+}
 _ESPEAK_TO_ARPABET = {
-    "a": "AE",
-    "aa": "AE",
-    "A:": "AA",
-    "aI": "AY",
-    "aU": "AW",
-    "a#": "AH",
-    "@": "AH",
-    "@L": "AH L",
-    "V": "AH",
-    "E": "EH",
-    "eI": "EY",
-    "I": "IH",
-    "I#": "IH",
-    "i": "IY",
-    "i:": "IY",
-    "U": "UH",
-    "u:": "UW",
-    "3": "ER",
-    "3:": "ER",
-    "O:": "AO",
+    # 3-character rhotic / centering diphthongs
+    "i@3": "IH R",
+    "I@3": "IH R",
+    "U@3": "UH R",
+    "e@3": "EH R",
+    "O@3": "AO R",
+    "o@3": "AO R",
+    # 2-character diphthongs, centering vowels, syllabic sequences, and affricates
+    "U@": "UH R",
+    "I@": "IH R",
+    "i@": "IY AH",
+    "e@": "EH R",
     "O@": "AO R",
     "o@": "AO R",
+    "A@": "AA R",
+    "3:": "ER",
+    "3#": "ER",
+    "@L": "AH L",
+    "@m": "AH M",
+    "@n": "AH N",
+    "@U": "OW",
     "oU": "OW",
+    "i:": "IY",
+    "i#": "IY",
+    "i2": "IY",
+    "u:": "UW",
+    "u#": "UW",
+    "u2": "UW",
+    "A:": "AA",
+    "A#": "AA",
+    "O:": "AO",
+    "O2": "AO",
+    "O#": "AO",
+    "0:": "AO",
+    "aI": "AY",
+    "aU": "AW",
     "OI": "OY",
-    "b": "B",
+    "eI": "EY",
+    "e:": "EY",
+    "o:": "AO",
+    "aa": "AE",
+    "a#": "AH",
+    "a:": "AA",
+    "@2": "AH",
+    "@#": "AH",
+    "I2": "IH",
+    "I#": "IH",
+    "E:": "EH",
+    "E2": "EH",
+    "E#": "EH",
+    "U#": "UH",
+    "U2": "UH",
     "tS": "CH",
+    "dZ": "JH",
+    # 1-character vowels
+    "3": "ER",
+    "i": "IY",
+    "u": "UW",
+    "A": "AA",
+    "O": "AO",
+    "V": "AH",
+    "Q": "AA",
+    "0": "AA",
+    "{": "AE",
+    "a": "AE",
+    "@": "AH",
+    "I": "IH",
+    "E": "EH",
+    "e": "EH",
+    "U": "UH",
+    "o": "OW",
+    "y": "UW",
+    # 1-character consonants and glottal stop
+    "?": "",
+    "b": "B",
+    "c": "K",
+    "C": "HH",
     "d": "D",
     "D": "DH",
     "f": "F",
     "g": "G",
     "h": "HH",
-    "dZ": "JH",
+    "j": "Y",
+    "J": "N Y",
     "k": "K",
     "l": "L",
+    "L": "L",
     "m": "M",
     "n": "N",
     "N": "NG",
     "p": "P",
+    "q": "K",
     "r": "R",
+    "R": "R",
     "s": "S",
     "S": "SH",
     "t": "T",
     "T": "TH",
     "v": "V",
     "w": "W",
-    "j": "Y",
+    "W": "W",
+    "x": "K",
+    "X": "K",
     "z": "Z",
     "Z": "ZH",
 }
+_RHOTIC_DIPHTHONG_TOKENS = frozenset(
+    {
+        "i@3",
+        "I@3",
+        "U@3",
+        "e@3",
+        "O@3",
+        "o@3",
+        "U@",
+        "I@",
+        "e@",
+        "O@",
+        "o@",
+        "A@",
+    }
+)
+_ESPEAK_PHONEME_TOKENS = tuple(
+    sorted(_ESPEAK_TO_ARPABET, key=len, reverse=True)
+)
 _ARPABET_VOWEL_BASES = {
     "AA",
     "AE",
@@ -152,6 +235,87 @@ _ARPABET_VOWEL_BASES = {
     "UH",
     "UW",
 }
+
+
+def _tokenize_espeak_chunk(chunk: str) -> tuple[str, ...]:
+    """Tokenize an eSpeak NG chunk using greedy longest-match first."""
+    tokens: list[str] = []
+    position = 0
+    while position < len(chunk):
+        phoneme = next(
+            (
+                candidate
+                for candidate in _ESPEAK_PHONEME_TOKENS
+                if chunk.startswith(candidate, position)
+            ),
+            None,
+        )
+        if phoneme is not None:
+            tokens.append(phoneme)
+            position += len(phoneme)
+            continue
+
+        symbol = chunk[position]
+        if symbol in _ESPEAK_STRESS_MARKERS:
+            tokens.append(symbol)
+            position += 1
+            continue
+
+        # Safely ignore palatalization, duration, tie, and any unrecognized
+        # service modifier so OOV words never crash the parser.
+        position += 1
+
+    return tuple(tokens)
+
+
+def _parse_espeak_output(output: str) -> tuple[str, ...]:
+    """Convert raw eSpeak NG `-x --sep=|` output into stressed ARPAbet phones."""
+    phonemes: list[str] = []
+    stress = "0"
+    pending_rhotic_r = False
+
+    for chunk in output.strip().split("|"):
+        if not chunk:
+            continue
+
+        for token in _tokenize_espeak_chunk(chunk):
+            if token in _ESPEAK_STRESS_MARKERS:
+                stress = _ESPEAK_STRESS_MARKERS[token]
+                continue
+
+            phoneme_group = _ESPEAK_TO_ARPABET[token]
+            if not phoneme_group:
+                continue
+
+            is_rhotic_diphthong = token in _RHOTIC_DIPHTHONG_TOKENS
+            for phoneme in phoneme_group.split():
+                if (
+                    pending_rhotic_r
+                    and not is_rhotic_diphthong
+                    and phoneme == "R"
+                ):
+                    pending_rhotic_r = False
+                    continue
+
+                pending_rhotic_r = False
+                if phoneme in _ARPABET_VOWEL_BASES:
+                    phonemes.append(f"{phoneme.lower()}{stress}")
+                    stress = "0"
+                else:
+                    phonemes.append(phoneme.lower())
+
+            if is_rhotic_diphthong:
+                pending_rhotic_r = True
+
+    if not phonemes or not any(
+        phoneme.rstrip("012").upper() in _ARPABET_VOWEL_BASES
+        for phoneme in phonemes
+    ):
+        raise EspeakPhonemizationError(
+            "eSpeak NG did not return a usable English pronunciation."
+        )
+
+    return tuple(phonemes)
 
 
 def arpabet_to_espeak(phonemes: Sequence[str]) -> str:
@@ -191,7 +355,11 @@ def synthesize_pronunciation(pronunciation: Pronunciation) -> bytes:
     return synthesize_phonemes(pronunciation.arpabet_phonemes)
 
 
-def phonemize_english_word(word: str) -> tuple[str, ...]:
+def phonemize_english_word(
+    word: str,
+    *,
+    voice: Literal["en-us", "en-gb"] = "en-us",
+) -> tuple[str, ...]:
     executable = _find_espeak_ng()
     try:
         process = subprocess.run(
@@ -199,7 +367,7 @@ def phonemize_english_word(word: str) -> tuple[str, ...]:
                 executable,
                 "-q",
                 "-v",
-                "en-us",
+                voice,
                 "-x",
                 "--sep=|",
                 "--stdin",
@@ -229,48 +397,8 @@ def phonemize_english_word(word: str) -> tuple[str, ...]:
         message = detail or f"eSpeak NG exited with status {process.returncode}."
         raise EspeakPhonemizationError(message)
 
-    tokens = process.stdout.decode("utf-8", errors="replace").strip().split("|")
-    phonemes: list[str] = []
-    for token in tokens:
-        if not token:
-            continue
-
-        stress = "0"
-        if token[0] in {"'", ","}:
-            stress = "1" if token[0] == "'" else "2"
-            token = token[1:]
-
-        if token == "I2":
-            token = "I"
-        if token.endswith("#") and token != "a#":
-            token = token[:-1]
-
-        phoneme_group = _ESPEAK_TO_ARPABET.get(token)
-        if phoneme_group is None:
-            raise EspeakPhonemizationError(
-                f"eSpeak NG returned an unsupported phoneme: {token!r}."
-            )
-
-        for phoneme in phoneme_group.split():
-            if phoneme in _ARPABET_VOWEL_BASES:
-                phonemes.append(f"{phoneme.lower()}{stress}")
-                stress = "0"
-            else:
-                if stress != "0":
-                    raise EspeakPhonemizationError(
-                        "eSpeak NG marked stress on a consonant phoneme."
-                    )
-                phonemes.append(phoneme.lower())
-
-    if not phonemes or not any(
-        phoneme.rstrip("012").upper() in _ARPABET_VOWEL_BASES
-        for phoneme in phonemes
-    ):
-        raise EspeakPhonemizationError(
-            "eSpeak NG did not return a usable English pronunciation."
-        )
-
-    return tuple(phonemes)
+    output = process.stdout.decode("utf-8", errors="replace")
+    return _parse_espeak_output(output)
 
 
 def synthesize_phonemes(phonemes: Sequence[str]) -> bytes:

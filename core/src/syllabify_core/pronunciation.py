@@ -39,7 +39,11 @@ class Pronunciation:
         return ".".join(syllable.ipa for syllable in self.syllables)
 
 
-def transcribe_word(word: str) -> Pronunciation:
+def transcribe_word(
+    word: str,
+    *,
+    espeak_voice: Literal["en-us", "en-gb"] = "en-us",
+) -> Pronunciation:
     normalized_word = word.strip().lower() if isinstance(word, str) else ""
     if not re.fullmatch(r"[a-z]+", normalized_word):
         raise InvalidWordError("Enter one English word using letters A-Z.")
@@ -65,7 +69,11 @@ def transcribe_word(word: str) -> Pronunciation:
     else:
         from syllabify_core.speech import phonemize_english_word
 
-        arpabet_phonemes = phonemize_english_word(normalized_word)
+        arpabet_phonemes = (
+            phonemize_english_word(normalized_word)
+            if espeak_voice == "en-us"
+            else phonemize_english_word(normalized_word, voice=espeak_voice)
+        )
         selected_phonemes = " ".join(arpabet_phonemes)
         ipa = eng_to_ipa.cmu_to_ipa([[selected_phonemes]])[0][0]
         pronunciation_source = "g2p"

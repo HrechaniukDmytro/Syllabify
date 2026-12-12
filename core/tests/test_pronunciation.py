@@ -1,3 +1,5 @@
+import subprocess
+
 import pytest
 
 from syllabify_core import (
@@ -82,6 +84,106 @@ def test_uses_g2p_fallback_for_words_missing_from_the_dictionary(monkeypatch):
         "s",
         "iy0",
     )
+
+
+def test_transcribes_hrechaniuk_with_espeak_palatalization_marker(monkeypatch):
+    monkeypatch.setenv("ESPEAK_NG_PATH", "espeak-ng")
+    monkeypatch.setattr(speech.shutil, "which", lambda _: "espeak-ng")
+    monkeypatch.setattr(
+        speech.subprocess,
+        "run",
+        lambda command, **kwargs: subprocess.CompletedProcess(
+            command,
+            0,
+            stdout=b"h|r|E|tS|'eI|n|I2|;|,V|k\r\n",
+            stderr=b"",
+        ),
+    )
+
+    result = transcribe_word("hrechaniuk")
+
+    assert result.pronunciation_source == "g2p"
+    assert len(result.syllables) > 1
+    assert "." in result.syllabified_ipa
+
+
+@pytest.mark.parametrize(
+    ("word", "espeak_stdout"),
+    [
+        ("hrechaniuk", b"h|r|E|tS|'eI|n|I2|;|,V|k\r\n"),
+        ("cybersecurity", b"s|,aI|b|3|s|I#|k|j|'U@|r|I#|t#|i\r\n"),
+        ("syllabifier", b"s|'I|l|a#|b|,I|f|aI3\r\n"),
+        ("schwarzenegger", b"S|w|'O@|z|@|n|,E|g|3\r\n"),
+        ("entrepreneurship", b",0|n|t|r|I2|p|r|@|n|'U@|S|I|p\r\n"),
+        ("queueing", b"k|j|'u:|I2|N\r\n"),
+        ("pure", b"p|j|'U@\r\n"),
+        ("tour", b"t|'U@\r\n"),
+        ("care", b"k|'e@\r\n"),
+    ],
+)
+def test_oov_words_get_arpabet_and_syllables_via_g2p(
+    monkeypatch, word, espeak_stdout
+):
+    import eng_to_ipa
+
+    monkeypatch.setenv("ESPEAK_NG_PATH", "espeak-ng")
+    monkeypatch.setattr(speech.shutil, "which", lambda _: "espeak-ng")
+    monkeypatch.setattr(eng_to_ipa, "convert", lambda _word: f"*{_word}*")
+    monkeypatch.setattr(
+        speech.subprocess,
+        "run",
+        lambda command, **kwargs: subprocess.CompletedProcess(
+            command,
+            0,
+            stdout=espeak_stdout,
+            stderr=b"",
+        ),
+    )
+
+    result = transcribe_word(word)
+
+    assert result.pronunciation_source == "g2p"
+    assert result.arpabet_phonemes
+    assert result.ipa
+    assert "*" not in result.ipa
+    assert len(result.syllables) >= 1
+    assert "".join(syllable.ipa for syllable in result.syllables) == result.ipa
+
+
+@pytest.mark.parametrize("voice", ["en-us", "en-gb"])
+@pytest.mark.parametrize(
+    "word",
+    [
+        "hrechaniuk",
+        "cybersecurity",
+        "syllabifier",
+        "schwarzenegger",
+        "entrepreneurship",
+        "queueing",
+        "pure",
+        "tour",
+        "care",
+    ],
+)
+def test_oov_words_transcribe_with_live_espeak_when_available(
+    monkeypatch, word, voice
+):
+    import shutil
+    import eng_to_ipa
+
+    if shutil.which("espeak-ng") is None:
+        pytest.skip("espeak-ng is not installed in this environment.")
+
+    monkeypatch.setattr(eng_to_ipa, "convert", lambda _word: f"*{_word}*")
+
+    result = transcribe_word(word, espeak_voice=voice)
+
+    assert result.pronunciation_source == "g2p"
+    assert result.arpabet_phonemes
+    assert result.ipa
+    assert "*" not in result.ipa
+    assert len(result.syllables) >= 1
+    assert "".join(syllable.ipa for syllable in result.syllables) == result.ipa
 
 
 def test_reports_when_g2p_cannot_parse_espeak_output(monkeypatch):
