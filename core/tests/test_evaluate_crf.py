@@ -8,6 +8,7 @@ from syllabify_core import (
     load_builtin_corpus,
     load_labeled_corpus,
 )
+import syllabify_core.crf_model as crf_model
 
 
 CORE_ROOT = Path(__file__).resolve().parents[1]
@@ -72,6 +73,14 @@ def test_combined_corpus_contains_980_unique_verified_words():
     assert len(examples) == 980
     assert len(words) == 980
     assert {"about", "aceto", "beautiful"} <= words
+
+
+def test_crf_features_include_mop_boundaries_and_sonority_changes():
+    features = crf_model._feature_sequence(("ae1", "t", "r", "ih0"))
+
+    assert features[1]["mop_boundary"] == 1
+    assert features[2]["mop_boundary"] == 0
+    assert features[2]["sonority_delta_before"] == 5
 
 
 def test_cli_evaluates_and_exports_an_external_corpus(tmp_path):

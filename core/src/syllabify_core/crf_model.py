@@ -108,18 +108,32 @@ def _phone_base(token: str) -> str:
     return token[:-1].lower() if token[-1:] in {"0", "1", "2"} else token.lower()
 
 
-def _features(phonemes: tuple[str, ...], index: int) -> dict[str, str | int]:
+def _features(
+    phonemes: tuple[str, ...],
+    index: int,
+    mop_boundaries: set[int],
+) -> dict[str, str | int]:
     token = phonemes[index]
     base = _phone_base(token)
     stress = token[-1] if token[-1:] in {"0", "1", "2"} else "none"
     phone_class = "V" if base in _VOWELS else "C"
+    sonority = _SONORITY.get(base, 8 if base in _VOWELS else 0)
     features: dict[str, str | int] = {
         "bias": 1,
         "phone": base,
         "phone_class": phone_class,
         "stress": stress,
-        "sonority": _SONORITY.get(base, 8 if base in _VOWELS else 0),
+        "sonority": sonority,
+        "mop_boundary": int(index in mop_boundaries),
     }
+
+    if index > 0:
+        previous_base = _phone_base(phonemes[index - 1])
+        previous_sonority = _SONORITY.get(
+            previous_base,
+            8 if previous_base in _VOWELS else 0,
+        )
+        features["sonority_delta_before"] = sonority - previous_sonority
 
     for offset in (-2, -1, 1, 2):
         neighbor_index = index + offset
@@ -136,7 +150,20 @@ def _features(phonemes: tuple[str, ...], index: int) -> dict[str, str | int]:
 
 
 def _feature_sequence(phonemes: tuple[str, ...]) -> list[dict[str, str | int]]:
-    return [_features(phonemes, index) for index in range(len(phonemes))]
+    import eng_to_ipa
+
+    pronunciation_ipa = eng_to_ipa.cmu_to_ipa([[" ".join(phonemes)]])[0][0]
+    mop_syllables = syllabify_arpabet(" ".join(phonemes), pronunciation_ipa)
+    mop_boundaries: set[int] = set()
+    boundary = 0
+    for syllable in mop_syllables[:-1]:
+        boundary += len(syllable.arpabet_phonemes)
+        mop_boundaries.add(boundary)
+
+    return [
+        _features(phonemes, index, mop_boundaries)
+        for index in range(len(phonemes))
+    ]
 
 
 def _labels_for_syllables(
