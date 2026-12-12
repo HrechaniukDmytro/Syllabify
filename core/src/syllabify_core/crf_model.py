@@ -12,6 +12,7 @@ import pycrfsuite
 from syllabify_core.syllabification import (
     SyllabificationAlternative,
     syllabify_arpabet,
+    syllabify_arpabet_alternatives,
 )
 
 
@@ -102,12 +103,33 @@ class CorpusFormatError(ValueError):
 
 
 @dataclass(frozen=True, slots=True)
+class SyllabificationError:
+    word: str
+    reference_syllables: tuple[str, ...]
+    predicted_syllables: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class SyllabificationEvaluation:
     examples: int
+    reference_boundaries: int
+    reference_syllables: int
     mop_exact_accuracy: float
     crf_exact_accuracy: float
+    mop_boundary_precision: float
+    mop_boundary_recall: float
     mop_boundary_f1: float
+    crf_boundary_precision: float
+    crf_boundary_recall: float
     crf_boundary_f1: float
+    mop_syllable_precision: float
+    mop_syllable_recall: float
+    mop_syllable_f1: float
+    crf_syllable_precision: float
+    crf_syllable_recall: float
+    crf_syllable_f1: float
+    crf_mrr: float
+    crf_errors: tuple[SyllabificationError, ...]
 
 
 def _phone_base(token: str) -> str:
@@ -301,19 +323,55 @@ def _boundary_positions(labels: list[str] | tuple[str, ...]) -> set[int]:
     }
 
 
-def _boundary_f1(
-    predicted: set[tuple[int, int]],
-    expected: set[tuple[int, int]],
-) -> float:
+def _precision_recall_f1(
+    predicted: set[tuple[int, ...]],
+    expected: set[tuple[int, ...]],
+) -> tuple[float, float, float]:
     true_positives = len(predicted & expected)
-    false_positives = len(predicted - expected)
-    false_negatives = len(expected - predicted)
-    denominator = 2 * true_positives + false_positives + false_negatives
-    return 1.0 if denominator == 0 else 2 * true_positives / denominator
+    precision = (
+        true_positives / len(predicted)
+        if predicted
+        else float(not expected)
+    )
+    recall = (
+        true_positives / len(expected)
+        if expected
+        else float(not predicted)
+    )
+    f1 = (
+        2 * precision * recall / (precision + recall)
+        if precision + recall
+        else 0.0
+    )
+    return precision, recall, f1
 
 
 def evaluate_builtin_corpus() -> SyllabificationEvaluation:
-    return evaluate_labeled_corpus(_load_training_examples())
+    return evaluate_labeled_corpus(load_builtin_corpus())
+
+
+def load_builtin_corpus() -> list[TrainingExample]:
+    return _load_training_examples()
+
+
+def export_labeled_corpus(
+    examples: list[TrainingExample],
+    path: str | Path,
+) -> None:
+    with Path(path).open("w", encoding="utf-8", newline="") as corpus_file:
+        writer = csv.DictWriter(
+            corpus_file,
+            fieldnames=("word", "arpabet_syllables"),
+        )
+        writer.writeheader()
+        for word, phonemes, _, labels in examples:
+            syllables = _syllables_from_labels(phonemes, labels)
+            writer.writerow(
+                {
+                    "word": word,
+                    "arpabet_syllables": " | ".join(syllables),
+                }
+            )
 
 
 def load_labeled_corpus(path: str | Path) -> list[TrainingExample]:
@@ -417,13 +475,17 @@ def evaluate_labeled_corpus(
 
     mop_correct = 0
     crf_correct = 0
-    mop_boundaries: set[tuple[int, int]] = set()
-    crf_boundaries: set[tuple[int, int]] = set()
-    expected_boundaries: set[tuple[int, int]] = set()
-    evaluated = 0
+    crf_reciprocal_rank_total = 0.0
+    mop_boundaries: set[tuple[int, ...]] = set()
+    crf_boundaries: set[tuple[int, ...]] = set()
+    expected_boundaries: set[tuple[int, ...]] = set()
+    mop_syllables: set[tuple[int, ...]] = set()
+    crf_syllables: set[tuple[int, ...]] = set()
+    expected_syllables: set[tuple[int, ...]] = set()
+    crf_errors: list[SyllabificationError] = []
 
     for held_out_index, example in enumerate(examples):
-        _, phonemes, features, expected_labels = example
+        word, phonemes, features, expected_labels = example
         training_examples = [
             item
             for index, item in enumerate(examples)
@@ -433,12 +495,14 @@ def evaluate_labeled_corpus(
         predicted_labels = tagger.tag(features)
 
         ipa = eng_to_ipa.cmu_to_ipa([[" ".join(phonemes)]])[0][0]
-        mop_syllables = syllabify_arpabet(" ".join(phonemes), ipa)
-        mop_lengths = tuple(
-            len(syllable.arpabet_phonemes)
-            for syllable in mop_syllables
+        mop_syllabification = syllabify_arpabet(" ".join(phonemes), ipa)
+        mop_labels = _labels_for_syllables(
+            phonemes,
+            tuple(
+                len(syllable.arpabet_phonemes)
+                for syllable in mop_syllabification
+            ),
         )
-        mop_labels = _labels_for_syllables(phonemes, mop_lengths)
 
         expected = _boundary_positions(expected_labels)
         mop = _boundary_positions(mop_labels)
@@ -447,15 +511,123 @@ def evaluate_labeled_corpus(
         crf_correct += predicted == expected
         mop_boundaries.update((held_out_index, position) for position in mop)
         crf_boundaries.update((held_out_index, position) for position in predicted)
-        expected_boundaries.update(
-            (held_out_index, position) for position in expected
+        expected_boundaries.update((held_out_index, position) for position in expected)
+        mop_syllables.update(
+            (held_out_index, start, end)
+            for start, end in _segments_for_labels(mop_labels)
         )
-        evaluated += 1
+        crf_syllables.update(
+            (held_out_index, start, end)
+            for start, end in _segments_for_labels(predicted_labels)
+        )
+        expected_syllables.update(
+            (held_out_index, start, end)
+            for start, end in _segments_for_labels(expected_labels)
+        )
+
+        tagger.tag(features)
+        alternatives = syllabify_arpabet_alternatives(
+            " ".join(phonemes),
+            ipa,
+            limit=3,
+        )
+        available_labels = set(tagger.labels())
+        ranked_alternatives: list[tuple[float, set[int]]] = []
+        for alternative in alternatives:
+            labels = _labels_for_syllables(
+                phonemes,
+                tuple(
+                    len(syllable.arpabet_phonemes)
+                    for syllable in alternative.syllables
+                ),
+            )
+            score = (
+                tagger.probability(labels)
+                if set(labels).issubset(available_labels)
+                else float("-inf")
+            )
+            ranked_alternatives.append(
+                (
+                    score,
+                    _boundary_positions(labels),
+                )
+            )
+        ranked_alternatives.sort(key=lambda item: item[0], reverse=True)
+        for rank, (_, boundaries) in enumerate(ranked_alternatives, start=1):
+            if boundaries == expected:
+                crf_reciprocal_rank_total += 1 / rank
+                break
+
+        if predicted != expected:
+            crf_errors.append(
+                SyllabificationError(
+                    word=word,
+                    reference_syllables=_syllables_from_labels(
+                        phonemes,
+                        expected_labels,
+                    ),
+                    predicted_syllables=_syllables_from_labels(
+                        phonemes,
+                        predicted_labels,
+                    ),
+                )
+            )
+
+    mop_boundary_precision, mop_boundary_recall, mop_boundary_f1 = (
+        _precision_recall_f1(mop_boundaries, expected_boundaries)
+    )
+    crf_boundary_precision, crf_boundary_recall, crf_boundary_f1 = (
+        _precision_recall_f1(crf_boundaries, expected_boundaries)
+    )
+    mop_syllable_precision, mop_syllable_recall, mop_syllable_f1 = (
+        _precision_recall_f1(mop_syllables, expected_syllables)
+    )
+    crf_syllable_precision, crf_syllable_recall, crf_syllable_f1 = (
+        _precision_recall_f1(crf_syllables, expected_syllables)
+    )
 
     return SyllabificationEvaluation(
-        examples=evaluated,
-        mop_exact_accuracy=mop_correct / evaluated,
-        crf_exact_accuracy=crf_correct / evaluated,
-        mop_boundary_f1=_boundary_f1(mop_boundaries, expected_boundaries),
-        crf_boundary_f1=_boundary_f1(crf_boundaries, expected_boundaries),
+        examples=len(examples),
+        reference_boundaries=len(expected_boundaries),
+        reference_syllables=len(expected_syllables),
+        mop_exact_accuracy=mop_correct / len(examples),
+        crf_exact_accuracy=crf_correct / len(examples),
+        mop_boundary_precision=mop_boundary_precision,
+        mop_boundary_recall=mop_boundary_recall,
+        mop_boundary_f1=mop_boundary_f1,
+        crf_boundary_precision=crf_boundary_precision,
+        crf_boundary_recall=crf_boundary_recall,
+        crf_boundary_f1=crf_boundary_f1,
+        mop_syllable_precision=mop_syllable_precision,
+        mop_syllable_recall=mop_syllable_recall,
+        mop_syllable_f1=mop_syllable_f1,
+        crf_syllable_precision=crf_syllable_precision,
+        crf_syllable_recall=crf_syllable_recall,
+        crf_syllable_f1=crf_syllable_f1,
+        crf_mrr=crf_reciprocal_rank_total / len(examples),
+        crf_errors=tuple(crf_errors),
+    )
+
+
+def _segments_for_labels(
+    labels: list[str] | tuple[str, ...],
+) -> tuple[tuple[int, int], ...]:
+    segments: list[tuple[int, int]] = []
+    start = 0
+    for index, label in enumerate(labels):
+        if label in {"E", "S"}:
+            segments.append((start, index + 1))
+            start = index + 1
+    if start < len(labels):
+        segments.append((start, len(labels)))
+    return tuple(segments)
+
+
+def _syllables_from_labels(
+    phonemes: tuple[str, ...],
+    labels: list[str] | tuple[str, ...],
+) -> tuple[str, ...]:
+    return tuple(
+        " ".join(phonemes[start:end])
+        for start, end in _segments_for_labels(labels)
     )

@@ -186,10 +186,37 @@ def test_evaluates_crf_against_mop_without_training_on_held_out_words():
     evaluation = evaluate_builtin_corpus()
 
     assert evaluation.examples >= 20
+    assert evaluation.reference_boundaries > 0
+    assert evaluation.reference_syllables > evaluation.examples
+    assert evaluation.mop_exact_accuracy == 1
+    assert evaluation.mop_boundary_precision == 1
+    assert evaluation.mop_boundary_recall == 1
+    assert evaluation.mop_boundary_f1 == 1
+    assert evaluation.mop_syllable_precision == 1
+    assert evaluation.mop_syllable_recall == 1
+    assert evaluation.mop_syllable_f1 == 1
     assert 0 <= evaluation.mop_exact_accuracy <= 1
     assert 0 <= evaluation.crf_exact_accuracy <= 1
-    assert 0 <= evaluation.mop_boundary_f1 <= 1
-    assert 0 <= evaluation.crf_boundary_f1 <= 1
+    assert 0 <= evaluation.crf_mrr <= 1
+    for metric in (
+        evaluation.mop_boundary_precision,
+        evaluation.mop_boundary_recall,
+        evaluation.mop_boundary_f1,
+        evaluation.crf_boundary_precision,
+        evaluation.crf_boundary_recall,
+        evaluation.crf_boundary_f1,
+        evaluation.mop_syllable_precision,
+        evaluation.mop_syllable_recall,
+        evaluation.mop_syllable_f1,
+        evaluation.crf_syllable_precision,
+        evaluation.crf_syllable_recall,
+        evaluation.crf_syllable_f1,
+    ):
+        assert 0 <= metric <= 1
+    assert all(
+        error.reference_syllables != error.predicted_syllables
+        for error in evaluation.crf_errors
+    )
 
 
 def test_loads_external_arpabet_corpus_and_checks_it_against_cmudict(tmp_path):

@@ -28,8 +28,11 @@ from syllabify_core.crf_model import rescore_syllabification_alternatives
 from syllabify_core.crf_model import (
     CorpusFormatError,
     SyllabificationEvaluation,
+    SyllabificationError,
     evaluate_builtin_corpus,
     evaluate_labeled_corpus,
+    export_labeled_corpus,
+    load_builtin_corpus,
     load_labeled_corpus,
 )
 
@@ -45,6 +48,7 @@ __all__ = [
     "PronunciationNotFoundError",
     "SyllabificationAlternative",
     "SyllabificationEvaluation",
+    "SyllabificationError",
     "Syllable",
     "SpeechSynthesisError",
     "analyze_words",
@@ -56,6 +60,8 @@ __all__ = [
     "syllabify_arpabet_alternatives",
     "evaluate_builtin_corpus",
     "evaluate_labeled_corpus",
+    "export_labeled_corpus",
+    "load_builtin_corpus",
     "load_labeled_corpus",
     "transcribe_word",
 ]
