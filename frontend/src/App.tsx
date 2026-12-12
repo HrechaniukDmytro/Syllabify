@@ -7,6 +7,7 @@ const MAX_WORDS_PER_ANALYSIS = 50
 type PronunciationResult = {
   word: string
   ipa: string
+  pronunciation_source: 'dictionary' | 'g2p'
   syllabified_ipa: string
   syllables: {
     ipa: string
@@ -38,6 +39,7 @@ type HistoryItem = {
   word: string
   ipa: string
   syllabified_ipa: string
+  pronunciation_source: 'dictionary' | 'g2p'
   cv_sequence: string[]
   created_at: string
 }
@@ -66,6 +68,8 @@ function isPronunciationResult(value: unknown): value is PronunciationResult {
     isRecord(value) &&
     typeof value.word === 'string' &&
     typeof value.ipa === 'string' &&
+    (value.pronunciation_source === 'dictionary' ||
+      value.pronunciation_source === 'g2p') &&
     typeof value.syllabified_ipa === 'string' &&
     Array.isArray(value.syllables) &&
     value.syllables.every(
@@ -198,6 +202,9 @@ function App() {
           typeof item.word === 'string' &&
           'ipa' in item &&
           typeof item.ipa === 'string' &&
+          'pronunciation_source' in item &&
+          (item.pronunciation_source === 'dictionary' ||
+            item.pronunciation_source === 'g2p') &&
           'syllabified_ipa' in item &&
           typeof item.syllabified_ipa === 'string' &&
           'cv_sequence' in item &&
@@ -274,6 +281,9 @@ function App() {
         typeof payload.word !== 'string' ||
         !('ipa' in payload) ||
         typeof payload.ipa !== 'string' ||
+        !('pronunciation_source' in payload) ||
+        (payload.pronunciation_source !== 'dictionary' &&
+          payload.pronunciation_source !== 'g2p') ||
         !('syllabified_ipa' in payload) ||
         typeof payload.syllabified_ipa !== 'string' ||
         !('syllables' in payload) ||
@@ -316,6 +326,7 @@ function App() {
       setResult({
         word: payload.word,
         ipa: payload.ipa,
+        pronunciation_source: payload.pronunciation_source,
         syllabified_ipa: payload.syllabified_ipa,
         syllables: payload.syllables,
         alternatives: payload.alternatives,
@@ -745,6 +756,13 @@ function App() {
                 <span className="result-original">
                   Суцільна IPA-транскрипція: /{result.ipa}/
                 </span>
+                {result.pronunciation_source === 'g2p' && (
+                  <span className="pronunciation-estimate" role="status">
+                    Словника не знайшлося: вимову оцінено локально через eSpeak
+                    NG. Перевір результат — вимова й поділ можуть бути
+                    неточними.
+                  </span>
+                )}
                 <div className="result-syllables">
                   {result.syllables.map((syllable, index) => (
                     <div
@@ -873,6 +891,11 @@ function App() {
                           <strong>{item.word}</strong>
                           <span>/{item.syllabified_ipa}/</span>
                           <small>{item.cv_sequence.join(' · ')}</small>
+                          {item.pronunciation_source === 'g2p' && (
+                            <span className="history-estimate">
+                              приблизна вимова
+                            </span>
+                          )}
                         </button>
                       ))}
                     </div>
@@ -970,6 +993,14 @@ function App() {
                     </button>
                   </div>
                 </div>
+                {statistics.words.some(
+                  (item) => item.pronunciation_source === 'g2p',
+                ) && (
+                  <p className="pronunciation-estimate" role="status">
+                    Для частини слів вимову оцінено через eSpeak NG, бо їх не
+                    було у словнику. Відповідні CV-шаблони можуть бути неточними.
+                  </p>
+                )}
                 <p className="statistics-label">Послідовність CV-шаблонів</p>
                 <div className="pattern-sequence">
                   {statistics.syllable_sequence.map((pattern, index) => (

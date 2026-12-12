@@ -7,9 +7,24 @@ from rest_framework.test import APITestCase
 
 from syllabify_core import (
     CorpusFormatError,
+    EspeakPhonemizationError,
     EspeakNGUnavailableError,
     SpeechSynthesisError,
     transcribe_word,
+)
+
+_INSUFFICIENCY_PHONEMES = (
+    "ih0",
+    "n",
+    "s",
+    "ah0",
+    "f",
+    "ih1",
+    "sh",
+    "ah0",
+    "n",
+    "s",
+    "iy0",
 )
 
 
@@ -42,6 +57,7 @@ class PronunciationEndpointTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["word"], "beautiful")
+        self.assertEqual(response.data["pronunciation_source"], "dictionary")
         self.assertTrue(response.data["ipa"])
         self.assertNotIn("*", response.data["ipa"])
         self.assertEqual(response.data["syllabified_ipa"], "ˈbju.tə.fəl")
@@ -92,15 +108,55 @@ class PronunciationEndpointTests(APITestCase):
             "Введи одне англійське слово літерами A-Z.",
         )
 
-    def test_reports_words_missing_from_the_pronunciation_dictionary(self):
+    @patch(
+        "syllabify_core.speech.phonemize_english_word",
+        return_value=_INSUFFICIENCY_PHONEMES,
+    )
+    def test_estimates_pronunciation_for_a_word_missing_from_the_dictionary(
+        self,
+        phonemize,
+    ):
         response = self.client.post(
             self.url,
-            {"word": "qzxqzx"},
+            {"word": "insufficiency"},
             format="json",
         )
 
-        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
-        self.assertIn("qzxqzx", response.data["detail"])
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["pronunciation_source"], "g2p")
+        self.assertEqual(response.data["ipa"], "ɪnsəˈfɪʃənsi")
+        phonemize.assert_called_once_with("insufficiency")
+
+    @patch(
+        "syllabify_core.speech.phonemize_english_word",
+        side_effect=EspeakNGUnavailableError("Install eSpeak NG."),
+    )
+    def test_requires_espeak_for_g2p_fallback(self, _phonemize):
+        response = self.client.post(
+            self.url,
+            {"word": "insufficiency"},
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+        self.assertIn("Install eSpeak NG.", response.data["detail"])
+
+    @patch(
+        "syllabify_core.speech.phonemize_english_word",
+        side_effect=EspeakPhonemizationError("Unsupported phoneme."),
+    )
+    def test_reports_when_g2p_cannot_estimate_a_pronunciation(self, _phonemize):
+        response = self.client.post(
+            self.url,
+            {"word": "insufficiency"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_502_BAD_GATEWAY)
+        self.assertIn("Unsupported phoneme.", response.data["detail"])
 
     def test_requires_a_word(self):
         response = self.client.post(self.url, {}, format="json")
@@ -140,6 +196,25 @@ class PronunciationEndpointTests(APITestCase):
             history_response.data["history"][0]["cv_sequence"],
             ["CCV", "CV", "CVC"],
         )
+        self.assertEqual(
+            history_response.data["history"][0]["pronunciation_source"],
+            "dictionary",
+        )
+
+    @patch(
+        "syllabify_core.speech.phonemize_english_word",
+        return_value=_INSUFFICIENCY_PHONEMES,
+    )
+    def test_persists_g2p_source_in_pronunciation_history(self, _phonemize):
+        self.client.post(
+            self.url,
+            {"word": "insufficiency"},
+            format="json",
+        )
+
+        history = self.client.get("/api/history/").data["history"][0]
+
+        self.assertEqual(history["pronunciation_source"], "g2p")
 
     def test_clears_pronunciation_history(self):
         self.client.post(self.url, {"word": "beautiful"}, format="json")
@@ -403,15 +478,10 @@ class CVStatisticsEndpointTests(APITestCase):
             status.HTTP_400_BAD_REQUEST,
         )
 
-    def test_reports_invalid_or_unknown_words(self):
+    def test_rejects_invalid_words(self):
         invalid_response = self.client.post(
             self.url,
             {"words": ["beautiful", "two words"]},
-            format="json",
-        )
-        missing_response = self.client.post(
-            self.url,
-            {"words": ["beautiful", "qzxqzx"]},
             format="json",
         )
 
@@ -423,11 +493,40 @@ class CVStatisticsEndpointTests(APITestCase):
             invalid_response.data["detail"],
             "Введи список окремих англійських слів літерами A-Z.",
         )
-        self.assertEqual(
-            missing_response.status_code,
-            status.HTTP_404_NOT_FOUND,
+
+    @patch(
+        "syllabify_core.speech.phonemize_english_word",
+        return_value=_INSUFFICIENCY_PHONEMES,
+    )
+    def test_analyzes_word_lists_with_g2p_fallback(self, _phonemize):
+        response = self.client.post(
+            self.url,
+            {"words": ["beautiful", "insufficiency"]},
+            format="json",
         )
-        self.assertIn("qzxqzx", missing_response.data["detail"])
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            [word["pronunciation_source"] for word in response.data["words"]],
+            ["dictionary", "g2p"],
+        )
+
+    @patch(
+        "syllabify_core.speech.phonemize_english_word",
+        side_effect=EspeakPhonemizationError("Unsupported phoneme."),
+    )
+    def test_reports_g2p_errors_for_word_lists(self, _phonemize):
+        response = self.client.post(
+            self.url,
+            {"words": ["beautiful", "insufficiency"]},
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_502_BAD_GATEWAY,
+        )
+        self.assertIn("Unsupported phoneme.", response.data["detail"])
 
     def test_exports_the_sequence_and_frequency_data_as_csv(self):
         response = self.client.post(
@@ -452,6 +551,7 @@ class CVStatisticsEndpointTests(APITestCase):
             [
                 "word",
                 "word_ipa",
+                "pronunciation_source",
                 "syllable_index",
                 "sequence_position",
                 "syllable_ipa",
@@ -463,11 +563,11 @@ class CVStatisticsEndpointTests(APITestCase):
         )
         self.assertEqual(len(rows), 7)
         self.assertEqual(
-            [row[5] for row in rows[1:]],
+            [row[6] for row in rows[1:]],
             ["CCV", "CV", "CVC", "CVC", "CCV", "CV"],
         )
-        self.assertEqual(rows[1][6:], ["2", "1;5", "4"])
-        self.assertEqual(rows[4][6:], ["2", "3;4", "1"])
+        self.assertEqual(rows[1][7:], ["2", "1;5", "4"])
+        self.assertEqual(rows[4][7:], ["2", "3;4", "1"])
 
     def test_exports_the_json_report_as_a_download(self):
         report_response = self.client.post(
@@ -492,22 +592,30 @@ class CVStatisticsEndpointTests(APITestCase):
         )
         self.assertEqual(export_response.data, report_response.data)
 
-    def test_json_export_uses_the_same_validation_as_the_json_report(self):
+    @patch(
+        "syllabify_core.speech.phonemize_english_word",
+        side_effect=EspeakPhonemizationError("Unsupported phoneme."),
+    )
+    def test_json_export_reports_g2p_failures(self, _phonemize):
         response = self.client.post(
             f"{self.url}json/",
             {"words": ["beautiful", "qzxqzx"]},
             format="json",
         )
 
-        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
-        self.assertIn("qzxqzx", response.data["detail"])
+        self.assertEqual(response.status_code, status.HTTP_502_BAD_GATEWAY)
+        self.assertIn("Unsupported phoneme.", response.data["detail"])
 
-    def test_csv_export_uses_the_same_validation_as_the_json_report(self):
+    @patch(
+        "syllabify_core.speech.phonemize_english_word",
+        side_effect=EspeakPhonemizationError("Unsupported phoneme."),
+    )
+    def test_csv_export_reports_g2p_failures(self, _phonemize):
         response = self.client.post(
             f"{self.url}csv/",
             {"words": ["beautiful", "qzxqzx"]},
             format="json",
         )
 
-        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
-        self.assertIn("qzxqzx", response.data["detail"])
+        self.assertEqual(response.status_code, status.HTTP_502_BAD_GATEWAY)
+        self.assertIn("Unsupported phoneme.", response.data["detail"])

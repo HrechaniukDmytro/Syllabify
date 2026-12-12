@@ -7,6 +7,7 @@ import pytest
 
 import syllabify_core.speech as speech
 from syllabify_core import (
+    EspeakPhonemizationError,
     EspeakNGUnavailableError,
     SpeechSynthesisError,
     arpabet_to_espeak,
@@ -34,6 +35,58 @@ def test_maps_arpabet_stress_and_vowels_to_espeak_phonemes():
 
 def test_maps_rhotic_vowels_and_secondary_stress():
     assert arpabet_to_espeak(("ER0", "AH2")) == "[[%3,V]]"
+
+
+def test_phonemizes_word_to_arpabet_with_espeak(monkeypatch):
+    monkeypatch.setenv("ESPEAK_NG_PATH", "espeak-ng")
+    monkeypatch.setattr(speech.shutil, "which", lambda _: "espeak-ng")
+    process_calls = []
+
+    def fake_run(command, **kwargs):
+        process_calls.append((command, kwargs))
+        return subprocess.CompletedProcess(
+            command,
+            0,
+            stdout=b"I|n|s|@|f|'I|S|@|n|s|i\n",
+            stderr=b"",
+        )
+
+    monkeypatch.setattr(speech.subprocess, "run", fake_run)
+
+    assert speech.phonemize_english_word("insufficiency") == (
+        "ih0",
+        "n",
+        "s",
+        "ah0",
+        "f",
+        "ih1",
+        "sh",
+        "ah0",
+        "n",
+        "s",
+        "iy0",
+    )
+    command, kwargs = process_calls[0]
+    assert command[command.index("-v") + 1] == "en-us"
+    assert kwargs["input"] == b"insufficiency\n"
+
+
+def test_rejects_unrecognized_espeak_phonemes(monkeypatch):
+    monkeypatch.setenv("ESPEAK_NG_PATH", "espeak-ng")
+    monkeypatch.setattr(speech.shutil, "which", lambda _: "espeak-ng")
+    monkeypatch.setattr(
+        speech.subprocess,
+        "run",
+        lambda command, **kwargs: subprocess.CompletedProcess(
+            command,
+            0,
+            stdout=b"unknown\n",
+            stderr=b"",
+        ),
+    )
+
+    with pytest.raises(EspeakPhonemizationError, match="unsupported phoneme"):
+        speech.phonemize_english_word("insufficiency")
 
 
 @pytest.mark.parametrize(

@@ -1,5 +1,6 @@
 import re
 from dataclasses import dataclass
+from typing import Literal
 
 import eng_to_ipa
 
@@ -31,6 +32,7 @@ class Pronunciation:
     syllables: tuple[Syllable, ...]
     arpabet_phonemes: tuple[str, ...]
     alternatives: tuple[SyllabificationAlternative, ...]
+    pronunciation_source: Literal["dictionary", "g2p"]
 
     @property
     def syllabified_ipa(self) -> str:
@@ -43,25 +45,31 @@ def transcribe_word(word: str) -> Pronunciation:
         raise InvalidWordError("Enter one English word using letters A-Z.")
 
     ipa = eng_to_ipa.convert(normalized_word)
-    if not ipa or "*" in ipa:
-        raise PronunciationNotFoundError(normalized_word)
-
-    pronunciations = eng_to_ipa.get_cmu([normalized_word])[0]
-    selected_phonemes = next(
-        (
-            phonemes
-            for phonemes in pronunciations
-            if eng_to_ipa.cmu_to_ipa([[phonemes]])[0][0] == ipa
-        ),
-        None,
-    )
-    if selected_phonemes is None:
-        raise RuntimeError(
-            f"Could not match the pronunciation dictionary entry for "
-            f"'{normalized_word}' to its IPA transcription."
+    if ipa and "*" not in ipa:
+        pronunciations = eng_to_ipa.get_cmu([normalized_word])[0]
+        selected_phonemes = next(
+            (
+                phonemes
+                for phonemes in pronunciations
+                if eng_to_ipa.cmu_to_ipa([[phonemes]])[0][0] == ipa
+            ),
+            None,
         )
+        if selected_phonemes is None:
+            raise RuntimeError(
+                f"Could not match the pronunciation dictionary entry for "
+                f"'{normalized_word}' to its IPA transcription."
+            )
+        arpabet_phonemes = tuple(selected_phonemes.split())
+        pronunciation_source: Literal["dictionary", "g2p"] = "dictionary"
+    else:
+        from syllabify_core.speech import phonemize_english_word
 
-    arpabet_phonemes = tuple(selected_phonemes.split())
+        arpabet_phonemes = phonemize_english_word(normalized_word)
+        selected_phonemes = " ".join(arpabet_phonemes)
+        ipa = eng_to_ipa.cmu_to_ipa([[selected_phonemes]])[0][0]
+        pronunciation_source = "g2p"
+
     syllables = syllabify_arpabet(selected_phonemes, ipa)
     alternatives = syllabify_arpabet_alternatives(
         selected_phonemes,
@@ -85,4 +93,5 @@ def transcribe_word(word: str) -> Pronunciation:
         syllables=syllables,
         arpabet_phonemes=arpabet_phonemes,
         alternatives=alternatives,
+        pronunciation_source=pronunciation_source,
     )

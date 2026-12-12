@@ -2,19 +2,21 @@ import pytest
 
 from syllabify_core import (
     CorpusFormatError,
+    EspeakPhonemizationError,
     InvalidWordError,
-    PronunciationNotFoundError,
     evaluate_builtin_corpus,
     evaluate_labeled_corpus,
     load_labeled_corpus,
     syllabify_arpabet_alternatives,
     transcribe_word,
 )
+import syllabify_core.speech as speech
 
 
 def test_transcribes_a_known_word():
     result = transcribe_word("beautiful")
 
+    assert result.pronunciation_source == "dictionary"
     assert result.word == "beautiful"
     assert result.ipa
     assert "*" not in result.ipa
@@ -44,13 +46,55 @@ def test_rejects_input_that_is_not_one_english_word(word):
         transcribe_word(word)
 
 
-def test_rejects_words_without_a_dictionary_pronunciation(monkeypatch):
-    import syllabify_core.pronunciation as pronunciation
+def test_uses_g2p_fallback_for_words_missing_from_the_dictionary(monkeypatch):
+    monkeypatch.setattr(
+        speech,
+        "phonemize_english_word",
+        lambda _: (
+            "ih0",
+            "n",
+            "s",
+            "ah0",
+            "f",
+            "ih1",
+            "sh",
+            "ah0",
+            "n",
+            "s",
+            "iy0",
+        ),
+    )
 
-    monkeypatch.setattr(pronunciation.eng_to_ipa, "convert", lambda _: "*unlisted*")
+    result = transcribe_word("insufficiency")
 
-    with pytest.raises(PronunciationNotFoundError):
-        transcribe_word("syllabify")
+    assert result.pronunciation_source == "g2p"
+    assert result.ipa == "ɪnsəˈfɪʃənsi"
+    assert result.arpabet_phonemes == (
+        "ih0",
+        "n",
+        "s",
+        "ah0",
+        "f",
+        "ih1",
+        "sh",
+        "ah0",
+        "n",
+        "s",
+        "iy0",
+    )
+
+
+def test_reports_when_g2p_cannot_parse_espeak_output(monkeypatch):
+    monkeypatch.setattr(
+        speech,
+        "phonemize_english_word",
+        lambda _: (_ for _ in ()).throw(
+            EspeakPhonemizationError("Unsupported phoneme.")
+        ),
+    )
+
+    with pytest.raises(EspeakPhonemizationError, match="Unsupported phoneme"):
+        transcribe_word("insufficiency")
 
 
 def test_uses_maximal_legal_onset_for_intervocalic_clusters():

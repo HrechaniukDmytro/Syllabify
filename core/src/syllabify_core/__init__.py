@@ -11,6 +11,7 @@ from syllabify_core.pronunciation import (
     transcribe_word,
 )
 from syllabify_core.speech import (
+    EspeakPhonemizationError,
     EspeakNGUnavailableError,
     SpeechSynthesisError,
     arpabet_to_espeak,
@@ -35,6 +36,7 @@ from syllabify_core.crf_model import (
 __all__ = [
     "CVStatisticsReport",
     "CorpusFormatError",
+    "EspeakPhonemizationError",
     "EspeakNGUnavailableError",
     "InvalidWordError",
     "MAX_WORDS_PER_ANALYSIS",

@@ -9,6 +9,7 @@ from rest_framework.response import Response
 
 from syllabify_core import (
     CorpusFormatError,
+    EspeakPhonemizationError,
     EspeakNGUnavailableError,
     InvalidWordError,
     CVStatisticsReport,
@@ -34,6 +35,7 @@ def _serialize_pronunciation(result: Pronunciation) -> dict[str, object]:
     return {
         "word": result.word,
         "ipa": result.ipa,
+        "pronunciation_source": result.pronunciation_source,
         "syllabified_ipa": result.syllabified_ipa,
         "syllables": [
             {"ipa": syllable.ipa, "cv_pattern": syllable.cv_pattern}
@@ -93,6 +95,21 @@ def _analyze_word_list(
             {"detail": "Введи список окремих англійських слів літерами A-Z."},
             status=status.HTTP_400_BAD_REQUEST,
         )
+    except EspeakNGUnavailableError as error:
+        return None, Response(
+            {
+                "detail": (
+                    "Для оцінки вимови невідомого слова потрібен eSpeak NG: "
+                    f"{error}"
+                )
+            },
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+    except EspeakPhonemizationError as error:
+        return None, Response(
+            {"detail": f"Не вдалося оцінити вимову слова: {error}"},
+            status=status.HTTP_502_BAD_GATEWAY,
+        )
     except PronunciationNotFoundError as error:
         return None, Response(
             {
@@ -124,6 +141,21 @@ def pronunciation(request: Request) -> Response:
             {"detail": "Введи одне англійське слово літерами A-Z."},
             status=status.HTTP_400_BAD_REQUEST,
         )
+    except EspeakNGUnavailableError as error:
+        return Response(
+            {
+                "detail": (
+                    "Для оцінки вимови невідомого слова потрібен eSpeak NG: "
+                    f"{error}"
+                )
+            },
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+    except EspeakPhonemizationError as error:
+        return Response(
+            {"detail": f"Не вдалося оцінити вимову слова: {error}"},
+            status=status.HTTP_502_BAD_GATEWAY,
+        )
     except PronunciationNotFoundError:
         return Response(
             {
@@ -145,6 +177,7 @@ def pronunciation(request: Request) -> Response:
         defaults={
             "ipa": result.ipa,
             "syllabified_ipa": result.syllabified_ipa,
+            "pronunciation_source": result.pronunciation_source,
             "cv_sequence": [
                 syllable.cv_pattern
                 for syllable in result.syllables
@@ -165,6 +198,7 @@ def pronunciation_history(request: Request) -> Response:
             "word": item.word,
             "ipa": item.ipa,
             "syllabified_ipa": item.syllabified_ipa,
+            "pronunciation_source": item.pronunciation_source,
             "cv_sequence": item.cv_sequence,
             "created_at": item.created_at.isoformat(),
         }
@@ -185,6 +219,21 @@ def pronunciation_audio(request: Request) -> HttpResponse | Response:
         return Response(
             {"detail": "Введи одне англійське слово літерами A-Z."},
             status=status.HTTP_400_BAD_REQUEST,
+        )
+    except EspeakNGUnavailableError as error:
+        return Response(
+            {
+                "detail": (
+                    "Для оцінки вимови невідомого слова потрібен eSpeak NG: "
+                    f"{error}"
+                )
+            },
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+    except EspeakPhonemizationError as error:
+        return Response(
+            {"detail": f"Не вдалося оцінити вимову слова: {error}"},
+            status=status.HTTP_502_BAD_GATEWAY,
         )
     except PronunciationNotFoundError as error:
         return Response(
@@ -308,6 +357,7 @@ def cv_statistics_csv(request: Request) -> Response | HttpResponse:
         [
             "word",
             "word_ipa",
+            "pronunciation_source",
             "syllable_index",
             "sequence_position",
             "syllable_ipa",
@@ -331,6 +381,7 @@ def cv_statistics_csv(request: Request) -> Response | HttpResponse:
                 [
                     word.word,
                     word.ipa,
+                    word.pronunciation_source,
                     syllable_index,
                     sequence_position,
                     syllable.ipa,

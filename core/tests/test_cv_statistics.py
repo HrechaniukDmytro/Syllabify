@@ -1,12 +1,13 @@
 import pytest
 
 from syllabify_core import (
+    EspeakPhonemizationError,
     InvalidWordError,
     MAX_WORDS_PER_ANALYSIS,
     PatternStatistics,
-    PronunciationNotFoundError,
     analyze_words,
 )
+import syllabify_core.speech as speech
 
 
 def test_reports_syllable_sequence_frequencies_and_intervals():
@@ -53,9 +54,13 @@ def test_rejects_more_than_the_supported_number_of_words():
         analyze_words(["beautiful"] * (MAX_WORDS_PER_ANALYSIS + 1))
 
 
-def test_invalid_or_unknown_words_fail_the_whole_report():
+def test_invalid_or_unprocessable_words_fail_the_whole_report(monkeypatch):
     with pytest.raises(InvalidWordError):
         analyze_words(["beautiful", "two words"])
 
-    with pytest.raises(PronunciationNotFoundError):
+    def fail_to_phonemize(_word):
+        raise EspeakPhonemizationError("Unsupported phoneme.")
+
+    monkeypatch.setattr(speech, "phonemize_english_word", fail_to_phonemize)
+    with pytest.raises(EspeakPhonemizationError, match="Unsupported phoneme"):
         analyze_words(["beautiful", "qzxqzx"])

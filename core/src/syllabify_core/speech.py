@@ -18,6 +18,10 @@ class SpeechSynthesisError(RuntimeError):
     """Raised when eSpeak NG cannot produce a valid WAV file."""
 
 
+class EspeakPhonemizationError(RuntimeError):
+    """Raised when eSpeak NG cannot convert a word to phonemes."""
+
+
 _ARPABET_TO_ESPEAK = {
     "aa": "A:",
     "ae": "a",
@@ -81,6 +85,73 @@ _ARPABET_VOWELS = {
 }
 _ESPEAK_TIMEOUT_SECONDS = 30
 _SYLLABLE_PAUSE_SECONDS = 0.18
+_ESPEAK_TO_ARPABET = {
+    "a": "AE",
+    "aa": "AE",
+    "A:": "AA",
+    "aI": "AY",
+    "aU": "AW",
+    "a#": "AH",
+    "@": "AH",
+    "@L": "AH L",
+    "V": "AH",
+    "E": "EH",
+    "eI": "EY",
+    "I": "IH",
+    "I#": "IH",
+    "i": "IY",
+    "i:": "IY",
+    "U": "UH",
+    "u:": "UW",
+    "3": "ER",
+    "3:": "ER",
+    "O:": "AO",
+    "O@": "AO R",
+    "o@": "AO R",
+    "oU": "OW",
+    "OI": "OY",
+    "b": "B",
+    "tS": "CH",
+    "d": "D",
+    "D": "DH",
+    "f": "F",
+    "g": "G",
+    "h": "HH",
+    "dZ": "JH",
+    "k": "K",
+    "l": "L",
+    "m": "M",
+    "n": "N",
+    "N": "NG",
+    "p": "P",
+    "r": "R",
+    "s": "S",
+    "S": "SH",
+    "t": "T",
+    "T": "TH",
+    "v": "V",
+    "w": "W",
+    "j": "Y",
+    "z": "Z",
+    "Z": "ZH",
+}
+_ARPABET_VOWEL_BASES = {
+    "AA",
+    "AE",
+    "AH",
+    "AO",
+    "AW",
+    "AY",
+    "EH",
+    "ER",
+    "EY",
+    "IH",
+    "IY",
+    "OW",
+    "OY",
+    "UH",
+    "UW",
+}
 
 
 def arpabet_to_espeak(phonemes: Sequence[str]) -> str:
@@ -118,6 +189,88 @@ def arpabet_to_espeak(phonemes: Sequence[str]) -> str:
 
 def synthesize_pronunciation(pronunciation: Pronunciation) -> bytes:
     return synthesize_phonemes(pronunciation.arpabet_phonemes)
+
+
+def phonemize_english_word(word: str) -> tuple[str, ...]:
+    executable = _find_espeak_ng()
+    try:
+        process = subprocess.run(
+            [
+                executable,
+                "-q",
+                "-v",
+                "en-us",
+                "-x",
+                "--sep=|",
+                "--stdin",
+                "-b",
+                "1",
+            ],
+            input=f"{word}\n".encode("utf-8"),
+            capture_output=True,
+            timeout=_ESPEAK_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except FileNotFoundError as error:
+        raise EspeakNGUnavailableError(
+            "The configured eSpeak NG executable could not be started."
+        ) from error
+    except subprocess.TimeoutExpired as error:
+        raise EspeakPhonemizationError(
+            "eSpeak NG timed out while estimating a pronunciation."
+        ) from error
+    except OSError as error:
+        raise EspeakPhonemizationError(
+            f"Could not run eSpeak NG: {error}"
+        ) from error
+
+    if process.returncode != 0:
+        detail = process.stderr.decode("utf-8", errors="replace").strip()
+        message = detail or f"eSpeak NG exited with status {process.returncode}."
+        raise EspeakPhonemizationError(message)
+
+    tokens = process.stdout.decode("utf-8", errors="replace").strip().split("|")
+    phonemes: list[str] = []
+    for token in tokens:
+        if not token:
+            continue
+
+        stress = "0"
+        if token[0] in {"'", ","}:
+            stress = "1" if token[0] == "'" else "2"
+            token = token[1:]
+
+        if token == "I2":
+            token = "I"
+        if token.endswith("#") and token != "a#":
+            token = token[:-1]
+
+        phoneme_group = _ESPEAK_TO_ARPABET.get(token)
+        if phoneme_group is None:
+            raise EspeakPhonemizationError(
+                f"eSpeak NG returned an unsupported phoneme: {token!r}."
+            )
+
+        for phoneme in phoneme_group.split():
+            if phoneme in _ARPABET_VOWEL_BASES:
+                phonemes.append(f"{phoneme.lower()}{stress}")
+                stress = "0"
+            else:
+                if stress != "0":
+                    raise EspeakPhonemizationError(
+                        "eSpeak NG marked stress on a consonant phoneme."
+                    )
+                phonemes.append(phoneme.lower())
+
+    if not phonemes or not any(
+        phoneme.rstrip("012").upper() in _ARPABET_VOWEL_BASES
+        for phoneme in phonemes
+    ):
+        raise EspeakPhonemizationError(
+            "eSpeak NG did not return a usable English pronunciation."
+        )
+
+    return tuple(phonemes)
 
 
 def synthesize_phonemes(phonemes: Sequence[str]) -> bytes:
