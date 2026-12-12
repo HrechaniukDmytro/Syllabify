@@ -12,6 +12,32 @@ npm install
 npm run dev
 ```
 
+## Публічний веб-деплой (Render)
+
+У корені проєкту є Dockerfile для збирання React-фронтенду та Django API в
+одному контейнері. Для локальної перевірки з установленим Docker:
+
+```powershell
+docker build -t syllabify-web .
+docker run --rm -p 8000:8000 -e SECRET_KEY=local-test-key -e "ALLOWED_HOSTS=localhost,127.0.0.1" syllabify-web
+```
+
+Відкрий `http://localhost:8000`. Контейнер запускає міграції перед Gunicorn,
+а WhiteNoise обслуговує фронтенд та його асети. API залишається доступним за
+`/api/`; невідомі вебмаршрути повертають SPA `index.html`.
+
+Для Render створи **New > Blueprint**, під'єднай GitHub-репозиторій і вибери
+`render.yaml`. Blueprint створює Free Web Service, генерує `SECRET_KEY` і
+налаштовує `DEBUG` та `ALLOWED_HOSTS`. Render сам передає порт через `PORT`.
+Ті самі змінні можна задати вручну: `SECRET_KEY`, `DEBUG`,
+`ALLOWED_HOSTS` (список хостів через кому). Для локального API також
+підтримуються старі `DJANGO_SECRET_KEY` і `DJANGO_DEBUG`.
+
+На Render Free локальна SQLite-база з історією зберігається на тимчасовому
+диску контейнера й може очищатися під час перезапуску або нового деплою.
+Для постійного збереження історії потрібне зовнішнє сховище, наприклад
+PostgreSQL.
+
 ## Десктопна оболонка (Tauri 2)
 
 Для розробки потрібні Rust, Microsoft C++ Build Tools і WebView2 Runtime.
@@ -29,9 +55,12 @@ npm run tauri:dev
 запускати окремо.
 
 GitHub Actions перевіряє тести ядра й API та збирає desktop-застосунок із
-sidecar на Windows, Linux і macOS. Ручний запуск workflow у GitHub Actions після
-успішних перевірок також створює MSI, DEB і DMG-інсталятори як тимчасові
-артефакти на 14 днів. Це непідписані тестові збірки, а не офіційний реліз.
+sidecar на Windows, Linux і macOS. Ручний запуск workflow у GitHub Actions і
+далі створює інсталятори як тимчасові артефакти на 14 днів.
+Після перевірок workflow збере MSI для Windows, DEB та AppImage для Linux і
+DMG для macOS та прикріпить їх до GitHub Release. Звичайні push у гілки й далі
+запускають перевірки, не створюючи релізу. Інсталятори можна завантажити зі
+сторінки [GitHub Releases](https://github.com/HrechaniukDmytro/Syllabify/releases).
 
 ## Обчислювальне ядро та API
 

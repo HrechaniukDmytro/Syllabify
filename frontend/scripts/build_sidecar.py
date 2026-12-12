@@ -70,6 +70,8 @@ def main() -> None:
         "--collect-submodules",
         "django",
         "--collect-submodules",
+        "whitenoise",
+        "--collect-submodules",
         "rest_framework",
         "--collect-submodules",
         "config",

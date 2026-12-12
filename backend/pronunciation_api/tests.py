@@ -1,7 +1,10 @@
 import csv
 from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from django.test import TestCase, override_settings
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -26,6 +29,29 @@ _INSUFFICIENCY_PHONEMES = (
     "s",
     "iy0",
 )
+
+
+class FrontendFallbackTests(TestCase):
+    def test_serves_spa_routes_but_does_not_fallback_for_api_paths(self):
+        with TemporaryDirectory() as frontend_dist:
+            Path(frontend_dist, "index.html").write_text(
+                "<div id='root'></div>",
+                encoding="utf-8",
+            )
+            with override_settings(FRONTEND_DIST_DIR=Path(frontend_dist)):
+                response = self.client.get("/words/beautiful/")
+                api_response = self.client.get("/api/not-found/")
+                try:
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response["Content-Type"], "text/html")
+                    self.assertContains(
+                        response,
+                        "<div id='root'></div>",
+                        html=True,
+                    )
+                    self.assertEqual(api_response.status_code, 404)
+                finally:
+                    response.close()
 
 
 class DesktopCorsTests(APITestCase):

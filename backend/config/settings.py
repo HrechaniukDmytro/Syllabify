@@ -5,19 +5,40 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "local-development-key")
-DEBUG = os.environ.get("DJANGO_DEBUG") == "1"
-ALLOWED_HOSTS = ["127.0.0.1", "localhost", "testserver"]
+SECRET_KEY = os.environ.get(
+    "SECRET_KEY",
+    os.environ.get("DJANGO_SECRET_KEY", "local-development-key"),
+)
+DEBUG = os.environ.get(
+    "DEBUG",
+    os.environ.get("DJANGO_DEBUG", "false"),
+).strip().lower() in {"1", "true", "yes", "on"}
+allowed_hosts = os.environ.get("ALLOWED_HOSTS")
+ALLOWED_HOSTS = (
+    [host.strip() for host in allowed_hosts.split(",") if host.strip()]
+    if allowed_hosts is not None
+    else ["127.0.0.1", "localhost", "testserver"]
+)
+FRONTEND_DIST_DIR = Path(
+    os.environ.get(
+        "FRONTEND_DIST_DIR",
+        str(BASE_DIR.parent / "frontend" / "dist"),
+    )
+)
 
 INSTALLED_APPS = [
+    "corsheaders",
     "django.contrib.auth",
     "django.contrib.contenttypes",
+    "django.contrib.staticfiles",
     "rest_framework",
     "pronunciation_api",
 ]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
+    "corsheaders.middleware.CorsMiddleware",
     "django.middleware.common.CommonMiddleware",
 ]
 
@@ -32,6 +53,22 @@ DATABASES = {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": BASE_DIR / "db.sqlite3",
     }
+}
+
+STATIC_URL = "/assets/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
+STATICFILES_DIRS = (
+    [FRONTEND_DIST_DIR / "assets"]
+    if (FRONTEND_DIST_DIR / "assets").is_dir()
+    else []
+)
+STORAGES = {
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    },
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedStaticFilesStorage",
+    },
 }
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
@@ -58,8 +95,6 @@ if getattr(sys, "frozen", False):
     data_dir.mkdir(parents=True, exist_ok=True)
     DATABASES["default"]["NAME"] = data_dir / "db.sqlite3"
 
-INSTALLED_APPS.insert(0, "corsheaders")
-MIDDLEWARE.insert(0, "corsheaders.middleware.CorsMiddleware")
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:5173",
     "http://tauri.localhost",
